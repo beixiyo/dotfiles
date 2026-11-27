@@ -92,4 +92,3 @@ fi
 alias v='"$HOME/.local/bin/editor"'
 command -v btop &>/dev/null && alias top='btop'
 command -v fzf &>/dev/null && alias fzf='fzf --ansi'
-command -v jq &>/dev/null && alias jq='jq -C'   # 终端下彩色输出

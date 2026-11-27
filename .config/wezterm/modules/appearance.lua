@@ -13,9 +13,6 @@ function M.apply(config)
   -- 光标
   -- 'SteadyBlock' | 'BlinkingBlock' | 'SteadyUnderline' | 'BlinkingUnderline' | 'SteadyBar' | 'BlinkingBar'
   config.default_cursor_style = 'SteadyBlock'
-  config.colors = {
-    cursor_bg = '#52ad99',
-  }
 
   -- 窗口装饰：仅保留调整大小的边框
   config.window_decorations = 'RESIZE'
