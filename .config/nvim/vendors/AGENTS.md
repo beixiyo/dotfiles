@@ -2,6 +2,8 @@
 
 本文定义 `vendors/vv-*.nvim` 的共享边界。具体插件的公共 API、默认值和行为由各仓库 README 与源码负责；修改时继续读取目标仓库内更近的 AGENTS/README
 
+API 选择遵循 [Neovim 配置约定](../AGENTS.md#api-选择与现代化)
+
 ## 先查 vv-utils
 
 实现共享机制前先读 [vv-utils 中文 README](vv-utils.nvim/README.zh-CN.md)。它是当前模块和 API 的唯一索引，不在本文复制完整列表

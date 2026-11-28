@@ -8,6 +8,11 @@
 - 共享能力先查 [vv-utils README](vendors/vv-utils.nvim/README.zh-CN.md)，不要在各插件重复实现
 - 特殊边界：[空 buffer 清理](vendors/vv-utils.nvim/lua/vv-utils/bufdelete/README.md)、[Telescope ANSI / terminal preview](lua/plugins/specs/ui/telescope/README.md)
 
+## 现代化 API 选择
+
+- 新增或修改代码时，优先使用满足目标、语义清晰且有类型支持的现代接口：`vim.api/fs/uv/keymap/opt/bo/wo`
+- 遇到旧接口时，若现代接口能表达相同意图且兼容性与行为已核实，应在当前修改范围内替换
+
 ## 交互与窗口
 
 - 普通 j/k 单步立即响应；快速连续移动才合并昂贵预览，不给每一步统一加尾沿防抖

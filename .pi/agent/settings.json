@@ -1,7 +1,7 @@
 {
-  "defaultProvider": "zai",
-  "defaultModel": "glm-5.3",
-  "lastChangelogVersion": "1.1.0",
+  "defaultProvider": "openai-codex",
+  "defaultModel": "gpt-6.2-sol",
+  "lastChangelogVersion": "1.7.0",
   "autocompleteMaxVisible": 8,
   "theme": "pretty-cat",
   "packages": [
@@ -13,7 +13,7 @@
     "npm:pi-background-tasks"
   ],
   "autoRename": {
-    "model": "zai/glm-5.3-flash",
+    "model": "openai-codex/gpt-6-luna",
     "thinkingLevel": "minimal",
     "maxLen": 24
   },
@@ -25,5 +25,31 @@
       "NOTIFY_APP_NAME=pi bash ~/.zsh/notify/main.sh 'Pi needs you'"
     ]
   },
-  "fullscreenWheelScrollLines": 5
+  "fullscreenWheelScrollLines": 5,
+  "acp": {
+    "agents": {
+      "agy": {
+        "name": "Antigravity",
+        "command": "agy",
+        "args": [
+          "acp"
+        ],
+        "autoApproveTools": "allow_always"
+      },
+      "claude": {
+        "name": "Claude Code",
+        "command": "claude-agent-acp",
+        "args": [],
+        "autoApproveTools": "allow_always"
+      },
+      "opencode": {
+        "name": "OpenCode",
+        "command": "opencode",
+        "args": [
+          "acp"
+        ],
+        "autoApproveTools": "allow_always"
+      }
+    }
+  }
 }
