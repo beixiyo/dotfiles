@@ -8,6 +8,8 @@ function M.setup()
         format = { enable = false },
         -- 默认要求 key 按字母序，对配置文件没有意义
         keyOrdering = false,
+        -- GitLab CI 用 !reference 复用任务
+        customTags = { '!reference sequence' },
       },
     },
   })

@@ -27,12 +27,14 @@
             ]
           },
           {
-            "description": "全局互换 Ctrl 和 Cmd (用于复制粘贴等)，终端 / RDP 远程 Windows 客户端除外",
+            "description": "全局互换 Ctrl 和 Cmd (用于复制粘贴等)，终端 / mpv / RDP 远程 Windows 客户端除外",
             "manipulators": [
               {
                 "conditions": [
                   {
+                    "file_paths": ["/bin/mpv$"],
                     "bundle_identifiers": [
+                      "^io\\.mpv$",
                       "^net\\.kovidgoyal\\.kitty$",
                       "^com\\.github\\.wez\\.wezterm$",
                       "^com\\.mitchellh\\.ghostty$",
@@ -63,7 +65,9 @@
               {
                 "conditions": [
                   {
+                    "file_paths": ["/bin/mpv$"],
                     "bundle_identifiers": [
+                      "^io\\.mpv$",
                       "^net\\.kovidgoyal\\.kitty$",
                       "^com\\.github\\.wez\\.wezterm$",
                       "^com\\.mitchellh\\.ghostty$",

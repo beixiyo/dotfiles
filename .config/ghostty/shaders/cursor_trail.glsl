@@ -1,18 +1,19 @@
-// 四角差速弹性拖尾 Kitty cursor_trail_decay 0.05 0.2 手感
+// 四角差速弹性拖尾：前沿保持约 50ms，尾端稍长以便看清跨行跳转
 // 基于 sahaj-b/ghostty-cursor-shaders (cursor_warp.glsl)
 // 1. 修正原版全局作用域引用 uniform 在部分 OpenGL 驱动编译失败；effectiveBlur 变量遮蔽
 // 2. 增加动画结束早退 + 像素级 AABB 包围盒裁剪，跳过屏幕 99% 无关像素的 SDF 计算
 
 // --- 可调参数 ---
-const float DURATION = 0.20;               // 尾端收敛总时长（对齐 Kitty 0.2s）
-const float TRAIL_SIZE = 0.75;             // 前沿时长 = DURATION * (1 - 0.75) = 0.05s（对齐 Kitty 0.05s）
+const float DURATION = 0.28;               // 尾端收敛总时长
+const float TRAIL_SIZE = 0.82;             // 前沿时长 = DURATION * (1 - TRAIL_SIZE)，约 0.05s
 const float THRESHOLD_MIN_DISTANCE = 1.5;  // 触发阈值（单位：光标高度倍数，避免单字输入闪烁）
 const float BLUR = 1.5;                    // 边缘抗锯齿像素宽度
 const float TRAIL_THICKNESS = 1.0;         // 纵向厚度比例
 const float TRAIL_THICKNESS_X = 0.92;      // 横向厚度比例
-const float TRAIL_OPACITY = 0.85;          // 拖尾最大不透明度
-const float FADE_ENABLED = 1.0;            // 1.0 开启尾端渐隐，0.0 纯实心
-const float FADE_EXPONENT = 2.2;           // 渐隐曲线指数（越小尾巴越饱满，越大越尖锐）
+const float TRAIL_OPACITY = 0.98;          // 拖尾最大不透明度
+const float FADE_START = 0.35;             // 动画前 35% 保持实色，随后整条淡出
+// Ghostty 的 macOS 默认 alpha-blending=native；用 linear 或 linear-corrected 时改为 true
+const bool LINEAR_BLEND = false;
 
 vec3 sRGBToLinear(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
@@ -174,10 +175,9 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
     float sdfTrail = getSdfConvexQuad(vu, vTL, vTR, vBR, vBL);
 
-    vec2 fragVec = vu - centerCP;
-    float fadeProgress = clamp(dot(fragVec, moveVec) / (dot(moveVec, moveVec) + 1e-6), 0.0, 1.0);
-
-    vec4 trail = vec4(sRGBToLinear(iCurrentCursorColor.rgb), iCurrentCursorColor.a * TRAIL_OPACITY);
+    // 像 Kitty 一样，整条拖尾共用一个透明度，避免在路径上叠出一条灰色渐变
+    vec3 trailColor = LINEAR_BLEND ? sRGBToLinear(iCurrentCursorColor.rgb) : iCurrentCursorColor.rgb;
+    float fade = 1.0 - smoothstep(FADE_START * DURATION, DURATION, baseProgress);
 
     float effectiveBlur = BLUR;
     if (BLUR < 2.5) {
@@ -186,10 +186,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     }
     float shapeAlpha = antialiasing(sdfTrail, effectiveBlur);
 
-    if (FADE_ENABLED > 0.5) {
-        trail.a *= pow(fadeProgress, FADE_EXPONENT);
-    }
-
-    vec4 newColor = mix(fragColor, vec4(trail.rgb, fragColor.a), trail.a * shapeAlpha);
+    float opacity = iCurrentCursorColor.a * TRAIL_OPACITY * fade * shapeAlpha;
+    vec4 newColor = mix(fragColor, vec4(trailColor, fragColor.a), opacity);
     fragColor = mix(newColor, fragColor, step(sdfCurrentCursor, 0.0));
 }

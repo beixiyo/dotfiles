@@ -47,20 +47,22 @@ endif
 syntax on
 set background=dark
 
-" 真彩判断：终端声明支持 24-bit，或位于 tmux 内（tmux 的 terminal-features 默认 *:RGB）
-let s:truecolor = has('gui_running') || (has('termguicolors')
-  \ && ($COLORTERM =~# 'truecolor\|24bit'
-  \   || $TERM =~# 'kitty\|wezterm\|ghostty\|direct'
-  \   || $TMUX !=# ''))
+" SSH 会传 TERM，但通常不传 COLORTERM 和 TMUX；兼容直接 SSH 和从本地 tmux 发起的 SSH
+" TERM 不保证支持真彩；老终端可用 VIM_TRUECOLOR=0 vim 关闭，也可用 1 显式开启
+let s:truecolor = has('gui_running')
+if !s:truecolor && has('termguicolors')
+  let s:truecolor = $VIM_TRUECOLOR ==# '1' || ($VIM_TRUECOLOR !=# '0'
+    \ && ($COLORTERM =~# 'truecolor\|24bit'
+    \   || index(['xterm-256color', 'tmux-256color'], $TERM) >= 0
+    \   || $TERM =~# 'kitty\|wezterm\|ghostty\|direct'
+    \   || $TMUX !=# ''))
 
-if s:truecolor && !has('gui_running')
-  " 旧版 Vim 不会为非 xterm 的 $TERM 填充真彩色转义码，缺失时手动补上
-  if &t_8f ==# ''
+  " 旧版 Vim 不会为所有 TERM 填充真彩色转义码，缺失时手动补上
+  if s:truecolor && &t_8f ==# ''
     let &t_8f = "\<Esc>[38;2;%lu;%lu;%lum"
     let &t_8b = "\<Esc>[48;2;%lu;%lu;%lum"
   endif
-  " 启用真彩色支持（Kitty/WezTerm/Ghostty 必须开启这个才有漂亮颜色）
-  set termguicolors
+  let &termguicolors = s:truecolor
 endif
 
 " 主题负责具体颜色（包括导出的 SL* / MiniExplorerIcon*），这里只建立缺省语义链接
