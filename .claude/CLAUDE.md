@@ -42,9 +42,12 @@
 - 同类模块用文件夹组织 `index.ts` / `init.lua` 提供统一入口
 - 注释和测试描述用中文；对外日志、错误信息默认英文
 - 文件职责或复杂边界不明显时补充说明
-- 获取网页优先用已有内容、MCP 或 WebFetch；需要转成 Markdown 时可用：
+- Markdown 避免超长单句和密段，多并列项拆成子列表或表格
+- 网页要转 Markdown 可用 `command -v moli` or jina：
 
 ```bash
+moli fetch --fail --dump markdown --wait done --timeout-ms 25000 "https://example.com"
+
 curl "https://r.jina.ai/https://www.example.com" \
   -H "Authorization: Bearer $JINA_KEY"
 ```
