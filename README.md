@@ -28,7 +28,7 @@ terminal, without depending on a desktop IDE.
 
 ![workflow](https://github.com/beixiyo/dotfiles/releases/download/assets-2026-07-24/workflow.png)
 
-<video muted autoplay loop controls src="https://github.com/user-attachments/assets/b26a9b91-1898-4fcb-99b3-692911eb10ed" title="Terminal workflow demo"></video>
+https://github.com/user-attachments/assets/b26a9b91-1898-4fcb-99b3-692911eb10ed
 
 <p align="center">
   <img
