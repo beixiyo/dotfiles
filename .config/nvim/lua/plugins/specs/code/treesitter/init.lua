@@ -25,7 +25,7 @@ local injection_deps = {
   lua        = { 'luadoc', 'luap', 'printf' },
 }
 
-local max_file_size = 100 * 1024 -- 超过此大小跳过高亮/缩进（防卡顿）
+local file_policy = require('plugins.specs.code.treesitter.file_policy')
 
 -- 会话内的 parser 状态，避免多个 buffer 同时触发时重复安装 / 重复提示
 -- installing：正在安装；skipped：缺依赖或安装失败，本会话不再尝试
@@ -36,15 +36,9 @@ local function notify(msg, level)
   vim.notify('[treesitter] ' .. msg, level or vim.log.levels.INFO)
 end
 
--- 能否对该 buffer 启动 treesitter（FileType 回调与安装完成后的补启动共用）
-local function should_attach(buf)
-  if not vim.api.nvim_buf_is_valid(buf) or not vim.api.nvim_buf_is_loaded(buf) then return false end
-
-  local ft = vim.bo[buf].filetype
-  if ft == '' or ft == 'yazi' or vim.bo[buf].buftype ~= '' then return false end
-
-  local st = vim.uv.fs_stat(vim.api.nvim_buf_get_name(buf))
-  return not (st and st.size > max_file_size)
+-- 两档普通源码共用 parser 的启动和安装流程，区别只在是否挂缩进
+local function uses_regular_parser(mode)
+  return mode == 'normal' or mode == 'no_indent'
 end
 
 -- 'broken' 表示 .so 存在但加载失败（ABI 不匹配 / 文件损坏），重装需要 force
@@ -53,6 +47,22 @@ local function parser_state(name)
   local ok, added = pcall(vim.treesitter.language.add, name)
   if not ok then return 'broken' end
   return added and 'ok' or 'missing'
+end
+
+-- 只使用已装的 parser，不安装依赖、不挂缩进。不为已经切走的预览付冷启动成本；
+-- 隐藏时加载的声明在真正进入窗口时仍可补上
+local basic_pending = {}
+local function schedule_basic(buf)
+  if basic_pending[buf] or vim.treesitter.highlighter.active[buf] then return end
+  basic_pending[buf] = true
+
+  vim.schedule(function()
+    basic_pending[buf] = nil
+    if file_policy.mode(buf) ~= 'basic' or vim.treesitter.highlighter.active[buf] then return end
+    if #vim.fn.win_findbuf(buf) == 0 or parser_state('typescript') ~= 'ok' then return end
+    local ok, err = pcall(vim.treesitter.start, buf, 'typescript')
+    if not ok then notify('Cannot highlight TypeScript declarations: ' .. tostring(err), vim.log.levels.WARN) end
+  end)
 end
 
 -- 仅当该语言带 indents query 时才启用 nvim-treesitter 缩进
@@ -71,9 +81,9 @@ local function set_ts_indent(buf, lang)
 end
 
 -- 启动高亮并按需挂缩进，成功返回 true
-local function start_treesitter(buf, lang)
+local function start_treesitter(buf, lang, mode)
   if not pcall(vim.treesitter.start, buf, lang) then return false end
-  set_ts_indent(buf, lang)
+  if mode == 'normal' then set_ts_indent(buf, lang) end
   return true
 end
 
@@ -83,21 +93,22 @@ local warmed = {}
 
 -- 每种语言首次启动要编译 highlights query（ts/tsx 约 140ms），推到当前这次重绘之后，
 -- 让文件内容先出现、高亮晚一帧；之后同语言的 buffer 直接同步启动，不闪
-local function start_after_first_frame(buf, lang)
+local function start_after_first_frame(buf, lang, mode)
   if warmed[lang] then
-    start_treesitter(buf, lang)
+    start_treesitter(buf, lang, mode)
     return
   end
 
   vim.schedule(function()
-    if not should_attach(buf) or vim.treesitter.highlighter.active[buf] then return end
+    local current_mode = file_policy.mode(buf)
+    if not uses_regular_parser(current_mode) or vim.treesitter.highlighter.active[buf] then return end
 
     local ft = vim.bo[buf].filetype
     if (vim.treesitter.language.get_lang(ft) or ft) ~= lang then return end
 
     -- schedule 的回调可能排在重绘之前，先把不带 treesitter 的这一帧画出来
     vim.cmd.redraw()
-    if start_treesitter(buf, lang) then warmed[lang] = true end
+    if start_treesitter(buf, lang, current_mode) then warmed[lang] = true end
   end)
 end
 
@@ -105,9 +116,10 @@ end
 local function start_pending_buffers(lang)
   local started = 0
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
-    if should_attach(b) and not vim.treesitter.highlighter.active[b] then
+    local mode = file_policy.mode(b)
+    if uses_regular_parser(mode) and not vim.treesitter.highlighter.active[b] then
       local blang = vim.treesitter.language.get_lang(vim.bo[b].filetype) or vim.bo[b].filetype
-      if blang == lang and start_treesitter(b, lang) then
+      if blang == lang and start_treesitter(b, lang, mode) then
         started = started + 1
       end
     end
@@ -181,18 +193,28 @@ return {
       callback = apply_context_hl,
     })
 
+    local group = vim.api.nvim_create_augroup('NativeTreesitter2', { clear = true })
+    vim.api.nvim_create_autocmd('BufWinEnter', {
+      group = group, pattern = '*.d.ts',
+      callback = function(ev)
+        if file_policy.mode(ev.buf) == 'basic' then schedule_basic(ev.buf) end
+      end,
+    })
+
     vim.api.nvim_create_autocmd('FileType', {
-      group = vim.api.nvim_create_augroup('NativeTreesitter2', { clear = true }),
+      group = group,
       callback = function(args)
         local buf = args.buf
-        if not should_attach(buf) then return end
+        local mode = file_policy.mode(buf)
+        if mode == 'basic' then return schedule_basic(buf) end
+        if not mode then return end
 
         local ft = vim.bo[buf].filetype
         local lang = vim.treesitter.language.get_lang(ft) or ft
 
         -- parser 已就绪：直接启动，不受白名单限制
         if parser_state(lang) == 'ok' then
-          start_after_first_frame(buf, lang)
+          start_after_first_frame(buf, lang, mode)
         end
 
         if not vim.list_contains(auto_install_allowlist, lang) then return end
