@@ -28,6 +28,7 @@ repos=(
   vv-translate.nvim
   vv-splits.nvim
   vv-symbols.nvim
+  vv-rainbow.nvim
 )
 
 for name in "${repos[@]}"; do

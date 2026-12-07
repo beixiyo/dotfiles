@@ -26,6 +26,7 @@ SHELL_FILES=(
   "$PROJECT_DIR/setup-sudoers.sh"
   "$PROJECT_DIR/setup-niri.sh"
   "$PROJECT_DIR/setup-music.sh"
+  "$PROJECT_DIR/setup-media.sh"
   "$PROJECT_DIR/lib/common.sh"
   "$PROJECT_DIR/lib/packages.sh"
   "$PROJECT_DIR/lib/sudoers.sh"
@@ -37,6 +38,7 @@ SHELL_FILES=(
   "$TEST_DIR/tmux-integration.sh"
   "$TEST_DIR/niri-integration.sh"
   "$TEST_DIR/music-integration.sh"
+  "$TEST_DIR/media-integration.sh"
 )
 
 if ! command -v docker >/dev/null 2>&1; then
@@ -60,6 +62,7 @@ docker run --rm \
   /workspace/setup-sudoers.sh \
   /workspace/setup-niri.sh \
   /workspace/setup-music.sh \
+  /workspace/setup-media.sh \
   /workspace/lib/common.sh \
   /workspace/lib/packages.sh \
   /workspace/lib/sudoers.sh \
@@ -70,7 +73,8 @@ docker run --rm \
   /workspace/tests/system-integration.sh \
   /workspace/tests/tmux-integration.sh \
   /workspace/tests/niri-integration.sh \
-  /workspace/tests/music-integration.sh
+  /workspace/tests/music-integration.sh \
+  /workspace/tests/media-integration.sh
 
 printf '%s\n' '==> Debian system integration tests'
 docker build --quiet \
@@ -100,4 +104,4 @@ docker run --rm \
   -v "$PROJECT_DIR/../.config/mpd/mpd.conf:/.config/mpd/mpd.conf:ro" \
   -v "$PROJECT_DIR/../.config/systemd/user/mpd-mpris.service.d/mpd-socket.conf:/.config/systemd/user/mpd-mpris.service.d/mpd-socket.conf:ro" \
   archlinux:latest \
-  bash -c 'pacman-key --init && pacman -Syu --needed --noconfirm diffutils && bash /workspace/tests/niri-integration.sh && bash /workspace/tests/music-integration.sh'
+  bash -c 'pacman-key --init && pacman -Syu --needed --noconfirm diffutils && bash /workspace/tests/niri-integration.sh && bash /workspace/tests/music-integration.sh && bash /workspace/tests/media-integration.sh'

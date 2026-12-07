@@ -182,6 +182,15 @@ Arch 支持整套依赖自动安装；Homebrew 支持 MPD/rmpc，其他包管理
 
 `setup-sudoers.sh` 中部分候选命令可以间接获得 root Shell。启用前必须阅读脚本输出的安全提示，不要把不信任的本地用户加入对应 sudo 组
 
+## 媒体播放依赖
+
+```bash
+./setup-media.sh            # 安装 mpv / yt-dlp / ffmpeg；Linux 同时安装 mpv-mpris
+./setup-media.sh --no-mpris # 跳过 MPRIS
+```
+
+Linux 下 `mpv-mpris` 会自动安装到 `/etc/mpv/scripts/mpris.so`，供 Niri 的 `playerctl` 和 Noctalia 媒体快捷键直接控制 mpv；macOS 自动跳过该插件
+
 ## 权限边界
 
 - 配置文件复制本身不使用 root；sudo 组、登录 Shell、其他用户和 `/root` 链接会按步骤提权
@@ -213,6 +222,7 @@ one-click-config/
 ├── setup-kde.sh           # KDE 主题与桌面环境
 ├── setup-niri.sh          # Niri + Noctalia 桌面环境
 ├── setup-music.sh         # 音乐依赖安装与用户服务初始化
+├── setup-media.sh         # 媒体播放全家桶（mpv / yt-dlp / ffmpeg / mpv-mpris）
 ├── setup-nvidia.sh        # NVIDIA 驱动与 Wayland 配置
 ├── lib/
 │   ├── common.sh          # 日志、颜色与权限辅助
@@ -227,5 +237,6 @@ one-click-config/
     ├── system-integration.sh
     ├── niri-integration.sh
     ├── music-integration.sh
+    ├── media-integration.sh
     └── tmux-integration.sh
 ```
