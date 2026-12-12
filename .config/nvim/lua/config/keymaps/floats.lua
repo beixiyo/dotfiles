@@ -1,9 +1,5 @@
 local function smart_close_floats(fallback)
   return function()
-    if fallback == "<Esc>" then
-      require('config.keymaps.multicursor').clear()
-    end
-
     -- hover 文档先交给它自己的关闭逻辑：直接关窗口只会关掉内容窗口，
     -- noice 的边框窗口不可聚焦，会被下面的筛选跳过而残留在屏幕上
     local closed = require('plugins.specs.code.lsp.hover').close()

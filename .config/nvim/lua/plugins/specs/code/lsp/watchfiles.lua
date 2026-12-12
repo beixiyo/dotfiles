@@ -6,19 +6,51 @@
 -- 十几万个目录,瞬间吃满 inotify watch 配额 → "inotify(7) limit reached"
 -- 这里只掐掉「工作区根 == 家目录」这一病态情况,真实项目(~/code/*)有自己的
 -- 根,文件监听照常工作
+--
+--   Neovim 0.12:  _watchfunc(base_dir: string, opts, callback)
+--   Neovim 0.13+: _watchfunc(rules: vim._watch.Rule[], opts, callback)
 
 local M = {}
 
+local function noop() end
+
+---@param home string
+---@param path unknown
+---@return boolean
+local function is_home(home, path)
+  return type(path) == 'string' and vim.fs.normalize(path) == home
+end
+
 function M.setup()
+  local raw_home = vim.uv.os_homedir()
+  if not raw_home then return end
+
   local wf = require('vim.lsp._watchfiles')
   local orig_watchfunc = wf._watchfunc
-  local home = vim.fs.normalize(vim.uv.os_homedir())
+  local home = vim.fs.normalize(raw_home)
 
-  wf._watchfunc = function(base_dir, opts, callback)
-    if vim.fs.normalize(base_dir) == home then
-      return function() end
+  wf._watchfunc = function(path_or_rules, opts, callback)
+    if type(path_or_rules) == 'string' then
+      if is_home(home, path_or_rules) then
+        return noop
+      end
+      return orig_watchfunc(path_or_rules, opts, callback)
     end
-    return orig_watchfunc(base_dir, opts, callback)
+
+    if type(path_or_rules) == 'table' then
+      local filtered = {}
+      for _, rule in ipairs(path_or_rules) do
+        if not (type(rule) == 'table' and is_home(home, rule.path)) then
+          filtered[#filtered + 1] = rule
+        end
+      end
+      if #filtered == 0 then
+        return noop
+      end
+      return orig_watchfunc(filtered, opts, callback)
+    end
+
+    return orig_watchfunc(path_or_rules, opts, callback)
   end
 end
 

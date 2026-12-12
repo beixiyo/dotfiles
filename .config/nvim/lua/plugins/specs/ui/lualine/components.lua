@@ -110,9 +110,27 @@ function M.mode() return 'mode' end
 -- lualine 内置 "branch" 走 expand('%:p:h')，在 nofile/URL-scheme buffer（vv-explorer、dashboard）
 -- 上解析不到 .git → globalstatus 下分支会消失
 -- 统一用 lualine 的 find_git_dir：真实文件用所在目录，虚拟 buffer 退回 cwd
+-- 按 buffer 缓存结果 + 短 TTL，避免 CursorMoved / 滚动高频重绘时同步遍历目录和读 .git/HEAD
+local branch_cache = {}
+local branch_aug = vim.api.nvim_create_augroup('LualineBranchCacheClear', { clear = true })
+vim.api.nvim_create_autocmd(
+  { 'BufEnter', 'DirChanged', 'BufFilePost', 'FocusGained', 'TermClose', 'TermLeave', 'ShellCmdPost' },
+  { group = branch_aug, callback = function() branch_cache = {} end }
+)
+vim.api.nvim_create_autocmd('User', {
+  group = branch_aug,
+  pattern = 'VVGitStatusChanged',
+  callback = function() branch_cache = {} end,
+})
+vim.api.nvim_create_autocmd('BufWipeout', {
+  group = branch_aug,
+  callback = function(args) branch_cache[args.buf] = nil end,
+})
+
 function M.branch()
   local git_branch = require('lualine.components.branch.git_branch')
   local sep = package.config:sub(1, 1)
+  local ttl_ms = 1000
 
   local function read_head(git_dir)
     local f = io.open(git_dir .. sep .. 'HEAD')
@@ -124,11 +142,20 @@ function M.branch()
 
   return {
     function()
-      local bufname = vim.api.nvim_buf_get_name(0)
-      local virtual = vim.bo.buftype ~= '' or bufname == '' or bufname:match('^%a[%w_%-]*://') ~= nil
+      local buf = vim.api.nvim_get_current_buf()
+      local now = vim.uv.now()
+      local cached = branch_cache[buf]
+      if cached and now - cached.at < ttl_ms then
+        return cached.branch
+      end
+
+      local bufname = vim.api.nvim_buf_get_name(buf)
+      local virtual = vim.bo[buf].buftype ~= '' or bufname == '' or bufname:match('^%a[%w_%-]*://') ~= nil
       local dir = virtual and vim.fn.getcwd() or vim.fn.expand('%:p:h')
       local git_dir = git_branch.find_git_dir(dir)
-      return git_dir and read_head(git_dir) or ''
+      local branch = git_dir and read_head(git_dir) or ''
+      branch_cache[buf] = { branch = branch, at = now }
+      return branch
     end,
     icon = '',
     on_click = on_click({ l = actions.quick_commit_push, r = actions.open_git_log }),

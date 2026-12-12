@@ -1,12 +1,11 @@
 -- 多光标（vim-visual-multi）
 -- 不走 main（main=false）：vim-visual-multi 是 viml 插件，没有 lua 入口
 -- vim.g.VM_maps 必须在 packadd 前设置，所以放 init 里
---
--- 缺少原生 API 时自动启用；0.13 使用 config.keymaps.multicursor
--- cond 在下载前过滤，避免两套多光标机制同时加载
+local supports_native = require('config.multicursor_support')
+
 ---@type PackSpec
 return {
-  cond = function() return not vim.api.nvim_mcursor end,
+  cond = function() return not supports_native() end,
   desc = '多光标编辑',
   url = 'https://github.com/mg979/vim-visual-multi',
   main = false,

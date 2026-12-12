@@ -1,295 +1,130 @@
--- Nvim 0.13+ 多光标操作指南
+-- VS Code 风格
+--   <C-d>    选中光标下的完整单词
+--   <C-S-l>  选中全文所有匹配
+--   <A-LeftMouse> 添加光标
 --
--- VS Code 风格：
---   <C-d>       为当前单词或单行字符选区逐次添加下一处匹配（到末尾回绕）
---   <C-S-l>     为当前单词或单行选区添加全部匹配
---   <C-Up/Down> 在相邻行同列添加光标；<A-LeftMouse> 在点击处添加光标
---   文本匹配会先把主光标归一到匹配起点，确保所有光标位于同一相对位置
+-- Nvim 0.13+ 原生多光标（:help multicursor）
+--   Q          在当前位置添加或移除光标；可视模式下每行放一个光标
+--   zq*gv      选中当前单词的所有匹配；zqgngv 选中上次搜索的所有匹配
+--   q=         切换光标跟随；[C / ]C 跳到上一个 / 下一个光标
+--   <Esc>      退出当前模式，保留多光标
+--   <C-l>      普通模式下清除多光标；gQ 恢复清除时的光标位置
 --
--- 原生操作：
---   q= / 1q= / 2q=  切换 / 强制开启 / 强制关闭逐光标跟随
---   <Esc> / <C-l>    清除当前 buffer 的多光标；gQ 恢复刚清除的光标
---   [C / ]C          跳到上一个 / 下一个光标，同时在原位置留下光标
---
--- 适配层只负责“找位置 / 加光标”；实际编辑和生命周期仍由 Nvim 管理
+-- 0.12 由 vim-visual-multi 提供多光标
+if not require('config.multicursor_support')() then return end
 
+local api, fn = vim.api, vim.fn
 local map = require('config.keymaps.helpers').map
+local ns = api.nvim_create_namespace('nvim.multicursor')
 
-local M = {}
-
-local multicursor_ns = vim.api.nvim_create_namespace('nvim.multicursor')
-local generations = {}
-local selections = {}
-
----清除指定 buffer 的多光标，并保留原生 gQ 恢复快照
----@param buf? integer 默认当前 buffer
-function M.clear(buf)
-  buf = buf and buf ~= 0 and buf or vim.api.nvim_get_current_buf()
-  generations[buf] = (generations[buf] or 0) + 1
-  selections[buf] = nil
-
-  if vim.api.nvim_buf_is_valid(buf) then
-    vim.api.nvim_buf_clear_namespace(buf, multicursor_ns, 0, -1)
-  end
-end
-
----在当前匹配之后查找下一个完全相同的文本
----@param lines string[]
----@param selection { text: string, start: { row: integer, col: integer }, finish: { row: integer, col: integer } }
----@return { start: { row: integer, col: integer }, finish: { row: integer, col: integer } }?
-function M.find_next_match(lines, selection)
-  if selection.text == '' then
-    return nil
-  end
-
-  for row = selection.start.row, #lines do
-    local from = row == selection.start.row and selection.finish.col + 1 or 1
-    local start_col, end_col = lines[row]:find(selection.text, from, true)
-
-    if start_col then
-      return {
-        start = { row = row, col = start_col - 1 },
-        finish = { row = row, col = end_col },
-      }
-    end
-  end
-end
-
-local function get_visual_selection()
-  if vim.fn.mode():sub(1, 1) ~= 'v' then
-    return nil
-  end
-
-  local anchor = vim.fn.getpos('v')
-  local cursor = vim.fn.getpos('.')
-  if anchor[2] ~= cursor[2] or anchor[4] ~= 0 or cursor[4] ~= 0 then
-    return nil
-  end
-
-  local start_col = math.min(anchor[3], cursor[3])
-  -- 原生提取负责正反向、selection 选项及 Unicode 完整字符
-  local text = vim.fn.getregion(anchor, cursor, { type = 'v' })[1] or ''
-  if text == '' then
-    return nil
-  end
-
-  return {
-    text = text,
-    start = { row = anchor[2], col = start_col - 1 },
-    finish = { row = anchor[2], col = start_col - 1 + #text },
-  }
-end
-
-local function get_current_word()
-  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
-  local word = vim.fn.expand('<cword>')
-  if word == '' then
-    return nil
-  end
-
-  local line = vim.api.nvim_buf_get_lines(0, row - 1, row, false)[1]
-  local search_from = 1
-  while true do
-    local start_col, end_col = line:find(word, search_from, true)
-    if not start_col then
-      return nil
-    end
-
-    if start_col - 1 <= col and col < end_col then
-      return {
-        text = word,
-        start = { row = row, col = start_col - 1 },
-        finish = { row = row, col = end_col },
-      }
-    end
-
-    search_from = start_col + 1
-  end
-end
-
-local function get_selection()
-  if vim.fn.mode() ~= 'n' then
-    return get_visual_selection()
-  end
-
-  local saved = selections[vim.api.nvim_get_current_buf()]
-  local row, col = unpack(vim.api.nvim_win_get_cursor(0))
-
-  if saved and saved.tick == vim.api.nvim_buf_get_changedtick(0)
-    and saved.start.row == row and saved.start.col == col
-    and #vim.api.nvim_buf_get_extmarks(0, multicursor_ns, 0, -1, { limit = 1 }) > 0 then
-    return saved
-  end
-
-  return get_current_word()
-end
-
-local function normalize_primary_cursor(selection)
-  if vim.fn.mode():sub(1, 1) == 'v' then
-    vim.cmd.normal({ args = { '\27' }, bang = true })
-  end
-
-  vim.api.nvim_win_set_cursor(0, { selection.start.row, selection.start.col })
-  selection.tick = vim.api.nvim_buf_get_changedtick(0)
-  selections[vim.api.nvim_get_current_buf()] = selection
-end
-
-local function cursor_positions()
-  local positions = {}
-
-  for _, cursor in ipairs(vim.api.nvim_buf_get_extmarks(0, multicursor_ns, 0, -1, {})) do
-    positions[cursor[2] + 1 .. ':' .. cursor[3]] = true
-  end
-
-  return positions
-end
-
-local function add_cursor(pos)
-  local buf = vim.api.nvim_get_current_buf()
-  generations[buf] = (generations[buf] or 0) + 1
-  local before = #vim.api.nvim_buf_get_extmarks(0, multicursor_ns, 0, -1, { limit = 1 })
-  vim.api.nvim_mcursor(0, pos)
-  local after = #vim.api.nvim_buf_get_extmarks(0, multicursor_ns, 0, -1, { limit = 1 })
-
-  if before == 0 and after == 1 then
-    -- 当前调用已在 Normal 模式；同步启用，避免延迟命令落到其他窗口或新会话
-    vim.cmd('normal! 1q=')
-  end
-end
-
-local function add_next_match()
-  local selection = get_selection()
-  if not selection then
-    return
-  end
-
-  normalize_primary_cursor(selection)
-  local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
-  local occupied = cursor_positions()
-
-  occupied[selection.start.row .. ':' .. selection.start.col] = true
-  local probe = selection
-  local wrapped = false
-
-  while true do
-    local candidate = M.find_next_match(lines, probe)
-    if not candidate then
-      if wrapped then return end
-      wrapped = true
-      probe = { text = selection.text, start = { row = 1, col = 0 }, finish = { row = 1, col = 0 } }
-    else
-      if wrapped and (candidate.start.row > selection.start.row
-        or (candidate.start.row == selection.start.row and candidate.start.col >= selection.start.col)) then
-        return
-      end
-
-      local key = candidate.start.row .. ':' .. candidate.start.col
-      if not occupied[key] then
-        add_cursor({ candidate.start.row, candidate.start.col })
-        return
-      end
-
-      probe = vim.tbl_extend('force', candidate, { text = selection.text })
-    end
-  end
-end
-
-local function add_all_matches()
-  local selection = get_selection()
-  if not selection then
-    return
-  end
-
-  normalize_primary_cursor(selection)
-  for row, line in ipairs(vim.api.nvim_buf_get_lines(0, 0, -1, false)) do
-    local from = 1
-
-    while true do
-      local start_col, end_col = line:find(selection.text, from, true)
-      if not start_col then
-        break
-      end
-
-      local pos = { row = row, col = start_col - 1 }
-      if not (pos.row == selection.start.row and pos.col == selection.start.col) then
-        add_cursor({ pos.row, pos.col })
-      end
-      from = end_col + 1
-    end
-  end
-end
-
-local function add_vertical_cursor(delta)
-  local row = vim.api.nvim_win_get_cursor(0)[1]
-  local column = vim.fn.virtcol('.', true)[1]
-
-  -- 主光标会留在原处；连续按方向键时从该方向最远的已有光标继续延伸
-  for _, cursor in ipairs(vim.api.nvim_buf_get_extmarks(0, multicursor_ns, 0, -1, {})) do
-    local cursor_row = cursor[2] + 1
-    if (delta > 0 and cursor_row > row) or (delta < 0 and cursor_row < row) then
-      row = cursor_row
-    end
-  end
-
-  local target_row = row + delta
-  local line_count = vim.api.nvim_buf_line_count(0)
-  if target_row < 1 or target_row > line_count then
-    return
-  end
-
-  -- 转换显示列为字符起始字节；短行停在末字符，空行使用第 0 列
-  local col = vim.fn.virtcol2col(0, target_row, column)
-  add_cursor({ target_row, math.max(0, col - 1) })
-end
-
-local function add_cursor_at_mouse()
-  local pos = vim.fn.getmousepos()
-  if not pos or pos.winid == 0 or pos.line < 1 then
-    return
-  end
-
-  if vim.api.nvim_get_current_win() ~= pos.winid then
-    vim.api.nvim_set_current_win(pos.winid)
-  end
-  add_cursor({ pos.line, math.max(0, pos.column - 1) })
-end
-
--- 0.12 保留原有按键语义；不安装会调用不存在 API 的映射
-if not vim.api.nvim_mcursor then
-  return M
-end
-
-vim.api.nvim_create_autocmd('BufWipeout', {
-  group = vim.api.nvim_create_augroup('config_multicursor', { clear = true }),
-  callback = function(event)
-    generations[event.buf] = nil
-    selections[event.buf] = nil
-  end,
+-- 手选的 word 和自动扩选的 word 看起来一样，但只有后者要求词边界
+-- 只在这一次字符可视选择中记住匹配意图，位置与选区始终由原生光标持有
+local active
+api.nvim_create_autocmd('ModeChanged', {
+  group = api.nvim_create_augroup('config_multicursor', { clear = true }),
+  pattern = 'v:*',
+  callback = function() active = nil end,
 })
 
-map({ 'n', 'x' }, '<C-d>', add_next_match, { desc = 'Multicursor: add next match' })
-map({ 'n', 'x' }, '<C-S-l>', add_all_matches, { desc = 'Multicursor: add all matches' })
-map('n', '<C-Up>', function() add_vertical_cursor(-1) end, { desc = 'Multicursor: add cursor above' })
-map('n', '<C-Down>', function() add_vertical_cursor(1) end, { desc = 'Multicursor: add cursor below' })
-map('n', '<A-LeftMouse>', add_cursor_at_mouse, { desc = 'Multicursor: add cursor at mouse' })
-map({ 'i', 'x' }, '<Esc>', function()
-  local buf = vim.api.nvim_get_current_buf()
-  local generation = generations[buf]
-  local cursors = vim.api.nvim_buf_get_extmarks(buf, multicursor_ns, 0, -1, {})
-
-  -- 等原生插入提交完成；只清理原 buffer 中没有被替换或扩展的那次会话
-  vim.defer_fn(function()
-    if vim.api.nvim_buf_is_valid(buf) and generations[buf] == generation then
-      local current = vim.api.nvim_buf_get_extmarks(buf, multicursor_ns, 0, -1, {})
-      local ids = function(marks)
-        local result = vim.tbl_map(function(mark) return mark[1] end, marks)
-        table.sort(result)
-        return result
+local function target()
+  if fn.mode() == 'n' then
+    local row, col = unpack(api.nvim_win_get_cursor(0))
+    for _, word in ipairs(fn.matchbufline('%', [[\k\+]], row, row)) do
+      if word.byteidx <= col and col < word.byteidx + #word.text then
+        return { text = word.text, whole = true }, { row, word.byteidx + 1 }
       end
-      if vim.deep_equal(ids(current), ids(cursors)) then M.clear(buf) end
     end
-  end, 0)
-  return '<Esc>'
-end, { desc = 'Multicursor: clear', expr = true })
+  elseif fn.mode() == 'v' then
+    local anchor, cursor = fn.getpos('v'), fn.getpos('.')
+    local text = table.concat(fn.getregion(anchor, cursor), '\n')
+    if text == '' then return end
+    local first = fn.getregionpos(anchor, cursor, { bounds = true, eol = true })[1][1]
+    local query = active and active.text == text and active or { text = text }
+    return query, { first[2], first[3] }
+  end
+end
 
-return M
+local function search_pattern(query)
+  local literal = fn.escape(query.text, '\\'):gsub('\n', '\\n')
+  if query.whole then literal = [[\<]] .. literal .. [[\>]] end
+  return [[\V\C]] .. literal
+end
+
+local function has_cursor(row, col)
+  local pos = { row - 1, col - 1 }
+  return #api.nvim_buf_get_extmarks(0, ns, pos, pos, { limit = 1 }) > 0
+end
+
+local function next_match(pattern, start, continuing)
+  return fn.searchpos(pattern, 'nw', 0, 0, function()
+    local row, col = fn.line('.'), fn.col('.')
+    return (row == start[1] and col == start[2]) or (continuing and has_cursor(row, col))
+  end)
+end
+
+-- zqgn 用搜索匹配为每个光标设置独立的 gv 范围。前置 v 把落点限制到当前一处，
+-- 不限制匹配本身的长度，跨行和组合字符都不需要自己算移动步数
+local function place(pos, all)
+  api.nvim_win_set_cursor(0, { pos[1], pos[2] - 1 })
+  vim.cmd.normal({ args = { all and 'zqgn' or 'vzqgn' }, bang = true })
+end
+
+local function select_matches(all)
+  local query, start = target()
+  if not query then return end
+
+  local visual = fn.mode() == 'v'
+  local pattern = search_pattern(query)
+  local continuing = not all and query == active and has_cursor(unpack(start))
+  local next_pos = (visual or all) and next_match(pattern, start, continuing)
+  -- 选满后不能退出再重建选区，否则之前的可视动作可能再次作用于已有光标
+  if visual and next_pos[1] == 0 then return end
+
+  if not continuing then api.nvim_buf_clear_namespace(0, ns, 0, -1) end
+  if not visual and (not all or next_pos[1] == 0) then
+    -- 只选当前词不应创建重合副光标，否则 Esc 后移到别处编辑仍会改到这里
+    active = query
+    api.nvim_feedkeys('viw', 'in', false)
+    return
+  end
+  if visual then vim.cmd.normal({ args = { '\27' }, bang = true }) end
+
+  local previous, direction, highlight = fn.getreg('/'), vim.v.searchforward, vim.v.hlsearch
+  local wrap = vim.o.wrapscan
+  local ok, err = pcall(function()
+    if not wrap then vim.o.wrapscan = true end
+    fn.setreg('/', pattern)
+    if not continuing then place(start, all) end
+    if not all then place(next_pos, false) end
+  end)
+  if not wrap then vim.o.wrapscan = false end
+  fn.setreg('/', previous)
+  vim.v.searchforward, vim.v.hlsearch = direction, highlight
+  if not ok then error(err) end
+
+  active = query
+  -- gv 必须作为下一条输入交给原生重放；在当前映射里 :normal! gv 只会选中主光标
+  api.nvim_feedkeys('gv', 'in', false)
+end
+
+local function extend_vertical(delta)
+  local row = fn.line('.')
+  local marks = api.nvim_buf_get_extmarks(0, ns, 0, -1, {})
+  for _, mark in ipairs(marks) do
+    local other = mark[2] + 1
+    if (other - row) * delta > 0 then row = other end
+  end
+  row = row + delta
+  if row < 1 or row > api.nvim_buf_line_count(0) then return end
+
+  local col = fn.virtcol2col(0, row, fn.virtcol('.', true)[1])
+  api.nvim_buf_set_extmark(0, ns, row - 1, math.max(0, col - 1), {})
+  if #marks == 0 then vim.bo.follow = true end
+end
+
+map({ 'n', 'x' }, '<C-d>', function() select_matches(false) end, { desc = 'Multicursor: select next match' })
+map({ 'n', 'x' }, '<C-S-l>', function() select_matches(true) end, { desc = 'Multicursor: select all matches' })
+map('n', '<C-Up>', function() extend_vertical(-1) end, { desc = 'Multicursor: add cursor above' })
+map('n', '<C-Down>', function() extend_vertical(1) end, { desc = 'Multicursor: add cursor below' })
+-- 非递归映射直达原生命令，Ctrl+左键本身仍由 vv-symbols 处理定义跳转
+map('n', '<A-LeftMouse>', '<C-LeftMouse>', { desc = 'Multicursor: toggle cursor at mouse' })
