@@ -73,5 +73,15 @@ return {
       end,
     }
     bufferline.setup(opts)
+    vim.api.nvim_create_autocmd('User', {
+      group = vim.api.nvim_create_augroup('BufferlineSymbolsJump', { clear = true }),
+      pattern = 'VVSymbolsJump',
+      callback = function(event)
+        local win, buf = event.data.win, event.data.buf
+        if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == buf then
+          bufferline.clear_preview(win, buf, { promote = true })
+        end
+      end,
+    })
   end,
 }

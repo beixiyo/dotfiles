@@ -1,5 +1,10 @@
 -- vv-git.nvim — git 多功能 TUI（当前含 diff 双栏视图，后续扩展 log/branch/blame 等）
 
+-- 快照不接收 LspAttach；位置查询只预览，确认后再离开 Git 工作区
+local function preview(method)
+  return function(context) require('plugins.specs.code.lsp.revision').query(context, method) end
+end
+
 ---@type PackSpec
 return {
   desc = 'VSCode 风格 Git 面板',
@@ -58,6 +63,12 @@ return {
       end,
     },
     revision_mappings = {
+      gp = preview('auto'),
+      gd = preview('definition'),
+      gD = preview('declaration'),
+      gri = preview('implementation'),
+      grt = preview('type_definition'),
+      grr = preview('references'),
       K = function(context)
         require('plugins.specs.code.lsp.hover').toggle_revision(context)
       end,
