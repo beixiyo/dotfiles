@@ -1,139 +1,39 @@
-# Tracing
+# 操作与网络追踪
 
-Capture detailed execution traces for debugging and analysis. Traces include DOM snapshots, screenshots, network activity, and console logs.
+## 从请求定位问题
 
-## Basic Usage
-
-```bash
-# Start trace recording
-playwright-cli tracing-start
-
-# Perform actions
-playwright-cli open https://example.com
-playwright-cli click e1
-playwright-cli fill e2 "test"
-
-# Stop trace recording
-playwright-cli tracing-stop
-```
-
-## Trace Output Files
-
-When you start tracing, Playwright creates a `.playwright-cli/traces/` directory with several files:
-
-### `trace-{timestamp}.trace`
-
-**Action log** - The main trace file containing:
-- Every action performed (clicks, fills, navigations)
-- DOM snapshots before and after each action
-- Screenshots at each step
-- Timing information
-- Console messages
-- Source locations
-
-### `trace-{timestamp}.network`
-
-**Network log** - Complete network activity:
-- All HTTP requests and responses
-- Request headers and bodies
-- Response headers and bodies
-- Timing (DNS, connect, TLS, TTFB, download)
-- Resource sizes
-- Failed requests and errors
-
-### `resources/`
-
-**Resources directory** - Cached resources:
-- Images, fonts, stylesheets, scripts
-- Response bodies for replay
-- Assets needed to reconstruct page state
-
-## What Traces Capture
-
-| Category | Details |
-|----------|---------|
-| **Actions** | Clicks, fills, hovers, keyboard input, navigations |
-| **DOM** | Full DOM snapshot before/after each action |
-| **Screenshots** | Visual state at each step |
-| **Network** | All requests, responses, headers, bodies, timing |
-| **Console** | All console.log, warn, error messages |
-| **Timing** | Precise timing for each operation |
-
-## Use Cases
-
-### Debugging Failed Actions
+按行首编号取请求详情：`5. [GET] … => [200] OK` 的编号是 `5`，不是 `200`
 
 ```bash
-playwright-cli tracing-start
-playwright-cli open https://app.example.com
-
-# This click fails - why?
-playwright-cli click e5
-
-playwright-cli tracing-stop
-# Open trace to see DOM state when click was attempted
+playwright-cli -s=notes-check requests --filter='/api/notes'
+playwright-cli -s=notes-check response-body 5
+playwright-cli -s=notes-check request-body 5
+# 需要完整的耗时、请求头、响应头和正文时再用
+playwright-cli -s=notes-check request 5
 ```
 
-### Analyzing Performance
+- 只看头部用 `request-headers 5` 或 `response-headers 5`。注意 Cookie、授权头和正文里的个人信息，不原样转发
+- 跳转前先取正文。`requests --all` 和 `console error --all` 可跨导航查记录，但旧响应的正文可能已不可取，空输出不代表服务端返回空内容
+- 缺少页面导航、图片或脚本时加 `--static`。标有 `(service worker)` 的请求来自后台脚本，不要和页面直接发出的请求混为一谈
+- 需要隐藏 URL 中的登录参数时，可在项目 `.playwright/cli.config.json` 顶层配置 `"redactUrlParams": ["code", "access_token"]`。这只处理命令输出中的对应参数，不替代截图、日志和录制文件的脱敏
+
+## 追踪一系列操作
+
+要把点击、请求和页面变化串起来，在操作前启动追踪。要包含首次导航，先开空白页，启动追踪后再 `goto`
 
 ```bash
-playwright-cli tracing-start
-playwright-cli open https://slow-site.com
-playwright-cli tracing-stop
-
-# View network waterfall to identify slow resources
+playwright-cli -s=notes-check open --persistent
+playwright-cli -s=notes-check tracing-start
+playwright-cli -s=notes-check goto http://localhost:3000
+# 按最新快照复现问题，失败也要停止录制
+playwright-cli -s=notes-check tracing-stop
+playwright-cli -s=notes-check close
 ```
 
-### Capturing Evidence
+追踪路径见命令输出。若文件分开存储：
 
-```bash
-# Record a complete user flow for documentation
-playwright-cli tracing-start
+- `.trace`：查失败动作、时间和页面快照
+- `.network`：对照请求、状态和耗时
+- `resources/`：追踪引用的资源，与日志一起保留
 
-playwright-cli open https://app.example.com/checkout
-playwright-cli fill e1 "4111111111111111"
-playwright-cli fill e2 "12/25"
-playwright-cli fill e3 "123"
-playwright-cli click e4
-
-playwright-cli tracing-stop
-# Trace shows exact sequence of events
-```
-
-## Trace vs Video vs Screenshot
-
-| Feature | Trace | Video | Screenshot |
-|---------|-------|-------|------------|
-| **Format** | .trace file | .webm video | .png/.jpeg image |
-| **DOM inspection** | Yes | No | No |
-| **Network details** | Yes | No | No |
-| **Step-by-step replay** | Yes | Continuous | Single frame |
-| **File size** | Medium | Large | Small |
-| **Best for** | Debugging | Demos | Quick capture |
-
-## Best Practices
-
-### 1. Start Tracing Before the Problem
-
-```bash
-# Trace the entire flow, not just the failing step
-playwright-cli tracing-start
-playwright-cli open https://example.com
-# ... all steps leading to the issue ...
-playwright-cli tracing-stop
-```
-
-### 2. Clean Up Old Traces
-
-Traces can consume significant disk space:
-
-```bash
-# Remove traces older than 7 days
-find .playwright-cli/traces -mtime +7 -delete
-```
-
-## Limitations
-
-- Traces add overhead to automation
-- Large traces can consume significant disk space
-- Some dynamic content may not replay perfectly
+录制会增加开销，不能直接把录制时的耗时当性能基线。追踪可能含页面数据和请求凭据，分享前检查敏感内容；不批量清理其他任务留下的文件

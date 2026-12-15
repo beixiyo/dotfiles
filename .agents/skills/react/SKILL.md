@@ -33,7 +33,7 @@ description: 编写 React 时必须调用
 | 分类 | 覆盖需求 | 代表导出 |
 |------|----------|----------|
 | `dom/` | 元素尺寸、位置、拖拽、视口、焦点 | `useElBounding` `useAutoResize` `useFloatingPosition` `useDragPosition` `useViewportHeight` `useMediaQuery` `useTextOverflow` `useRestoreFocus` `useFocusScope`（浮层焦点进入 / Tab 循环 / 归还） |
-| `event/` | 事件监听、快捷键、滚动行为 | `useClickOutside` `useShortCutKey` `useMouse` `useScrollBottom` `useScrollReachBottom` `useScrollRestore` `useScrollIntoView` `useWheelSwipe` `useBindWinEvent` `useOnWinHidden` `useKeyboardLayer` `useTypeahead`（列表首字母跳转） |
+| `event/` | 事件监听、快捷键、滚动行为 | `useClickOutside` `useShortCutKey` `useMouse` `useScrollBottom` `useScrollReachBottom` `useScrollRestore` `useScrollIntoView` `useWheelSwipe` `useWheelZoom` `useBindWinEvent` `useOnWinHidden` `useKeyboardLayer` `useTypeahead`（列表首字母跳转） |
 | `state/` | 状态、防抖节流、受控/非受控 | `useControllableState` `useGetState` `useAutoSave` `useStateWithPromise` `useToggleState` `useDebounceState` `useThrottleState` `useWatchDebounceState` `useWatchThrottleState` `useDebounceFn` `useThrottleFn` `vShow` |
 | `theme/` | 主题 | `useTheme` `useChangeTheme` `useToggleThemeWithTransition` |
 | `lifecycle.ts` | 生命周期与 effect | `onMounted` `onUnmounted` `useCustomEffect`（可接 async）`useUpdateEffect` `useRefresh` |

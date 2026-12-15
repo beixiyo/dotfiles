@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Usage: ./ai-tools/read.sh <pane_id> [scrollback_lines]
-# Captures the output of the specified tmux pane.
+# Usage: read.sh <pane_id> [scrollback_lines]
+set -euo pipefail
 
-PANE_ID=$1
-LINES=${2:-100}
+PANE_ID=${1:-}
+SCROLLBACK=${2:-100}
 
 if [ -z "$PANE_ID" ]; then
     echo "Usage: $0 <pane_id> [scrollback_lines]" >&2
@@ -13,4 +13,4 @@ fi
 # -p: print to stdout
 # -S -N: start capturing from N lines up in history (scrollback buffer)
 # -e: include escape sequences (we omit this so we get plain text)
-tmux capture-pane -t "$PANE_ID" -p -S -"$LINES" | sed -e 's/[[:space:]]*$//' | cat -s
+tmux capture-pane -t "$PANE_ID" -p -S -"$SCROLLBACK" | sed -e 's/[[:space:]]*$//' | cat -s

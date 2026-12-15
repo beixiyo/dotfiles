@@ -1,7 +1,7 @@
 ---
 name: learn-nvim
 description: >-
-  用前端开发者熟悉的概念类比来讲解 Neovim 概念（window、buffer、tabpage、选项作用域、autocmd、事件时序、Lua API 等），并标注每个类比的可靠程度
+  用前端开发者熟悉的概念类比来讲解 Neovim 概念（window、buffer、tabpage、选项作用域、autocmd、事件时序、Lua API 等），并标注每个类比的可靠程度；
   用户想学习、理解某个 Neovim 概念（如「nvim 里的 X 是什么」「autocmd 和 addEventListener 有什么区别」）等情况时使用；不用于调试插件、写配置或普通使用问题
 ---
 

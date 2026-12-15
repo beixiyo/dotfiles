@@ -1,275 +1,59 @@
-# Storage Management
+# 登录态与存储
 
-Manage cookies, localStorage, sessionStorage, and browser storage state.
+日常复用登录态用[持久化会话](session-management.md)。登录失效时检查目标站点、账号、会话和过期时间，不先清空用户数据
 
-## Storage State
-
-Save and restore complete browser state including cookies and storage.
-
-### Save Storage State
+## 读取单个键
 
 ```bash
-# Save to auto-generated filename (storage-state-{timestamp}.json)
-playwright-cli state-save
-
-# Save to specific filename
-playwright-cli state-save my-auth-state.json
+playwright-cli -s=notes-check localstorage-get theme
+playwright-cli -s=notes-check sessionstorage-get theme
+playwright-cli -s=notes-check cookie-get theme
 ```
 
-### Restore Storage State
+## 只修改测试数据
+
+只在隔离的测试会话中模拟写入。验证应用保存行为时，不直接写入预期值
+
+- **Cookie**：同名 Cookie 按域名和路径区分。用 `cookie-list --domain=localhost --path=/` 核对范围，`cookie-set theme dark --path=/` 设置，`cookie-delete theme --domain=localhost --path=/` 精确移除
+- **页面存储**：`localstorage-set theme dark`、`localstorage-delete theme` 操作单个键；标签页内的数据改用 `sessionstorage-set`、`sessionstorage-delete`。用 `eval 'Object.keys(localStorage)'` 只列键名，避免把所有值带进上下文
+- **IndexedDB**：页面状态不在上述位置时，可用 `eval 'async () => (await indexedDB.databases()).map(db => db.name)'` 查看库名。不要为排查登录问题删除整个数据库
+
+## 设置 Cookie 属性
+
+在独立 HTTPS 测试站点上使用测试数据：
 
 ```bash
-# Load storage state from file
-playwright-cli state-load my-auth-state.json
-
-# Reload page to apply cookies
-playwright-cli open https://example.com
+playwright-cli -s=notes-check cookie-set theme dark --domain=example.com --path=/ --httpOnly --secure --sameSite=Lax --expires=1893456000
 ```
 
-### Storage State File Format
+- `--httpOnly` 禁止页面脚本通过 `document.cookie` 读取，不代表浏览器不会发送。用 `cookie-get` 核对属性，再看实际请求
+- `--secure` 限制在安全连接上发送。`--sameSite` 可选 `Strict`、`Lax`、`None`，跨站测试使用 `None` 时还需 `--secure`，且浏览器策略仍可能限制第三方 Cookie
+- `--expires` 用 Unix 时间戳（秒）。浏览器可能缩短有效期（Chrome 实测上限约 400 天）。验证时用 `run-code` 从 `page.context().cookies(page.url())` 提取目标 Cookie 的实际 `expires`，不要输出整组 Cookie
 
-The saved file contains:
+## 列出与清空存储
 
-```json
-{
-  "cookies": [
-    {
-      "name": "session_id",
-      "value": "abc123",
-      "domain": "example.com",
-      "path": "/",
-      "expires": 1893456000,
-      "httpOnly": true,
-      "secure": true,
-      "sameSite": "Lax"
-    }
-  ],
-  "origins": [
-    {
-      "origin": "https://example.com",
-      "localStorage": [
-        { "name": "theme", "value": "dark" },
-        { "name": "user_id", "value": "12345" }
-      ]
-    }
-  ]
-}
-```
+列表包含值，可能暴露凭据，优先查单个键。仅在用户明确要求重置独立测试环境时清空，先核对标签页和来源
 
-## Cookies
+| 命令 | 影响范围 |
+| --- | --- |
+| `localstorage-list` / `localstorage-clear` | 当前上下文中同来源的标签页共享 |
+| `sessionstorage-list` / `sessionstorage-clear` | 仅当前标签页的当前来源 |
+| `cookie-clear` | 当前上下文的所有站点。只移除一个用 `cookie-delete` |
 
-### List All Cookies
+## 仅在需要迁移状态时导出
+
+状态文件可能包含可直接登录的 cookie 和令牌。先确认允许在两个测试会话间共享身份，使用权限受限的临时目录，不提交、不上传、不回显内容。导入会影响目标会话现有状态，不要在日常 profile 上试验
 
 ```bash
-playwright-cli cookie-list
+set -euo pipefail
+# notes-source 已登录，notes-target 是独立测试会话
+state_dir=$(mktemp -d "${TMPDIR:-/tmp}/pw-state.XXXXXXXX")
+playwright-cli -s=notes-source state-save "$state_dir/auth.json"
+playwright-cli -s=notes-target open --persistent
+playwright-cli -s=notes-target state-load "$state_dir/auth.json"
+playwright-cli -s=notes-target goto http://localhost:3000
+playwright-cli -s=notes-target snapshot
+playwright-cli -s=notes-target close
 ```
 
-### Filter Cookies by Domain
-
-```bash
-playwright-cli cookie-list --domain=example.com
-```
-
-### Filter Cookies by Path
-
-```bash
-playwright-cli cookie-list --path=/api
-```
-
-### Get Specific Cookie
-
-```bash
-playwright-cli cookie-get session_id
-```
-
-### Set a Cookie
-
-```bash
-# Basic cookie
-playwright-cli cookie-set session abc123
-
-# Cookie with options
-playwright-cli cookie-set session abc123 --domain=example.com --path=/ --httpOnly --secure --sameSite=Lax
-
-# Cookie with expiration (Unix timestamp)
-playwright-cli cookie-set remember_me token123 --expires=1893456000
-```
-
-### Delete a Cookie
-
-```bash
-playwright-cli cookie-delete session_id
-```
-
-### Clear All Cookies
-
-```bash
-playwright-cli cookie-clear
-```
-
-### Advanced: Multiple Cookies or Custom Options
-
-For complex scenarios like adding multiple cookies at once, use `run-code`:
-
-```bash
-playwright-cli run-code "async page => {
-  await page.context().addCookies([
-    { name: 'session_id', value: 'sess_abc123', domain: 'example.com', path: '/', httpOnly: true },
-    { name: 'preferences', value: JSON.stringify({ theme: 'dark' }), domain: 'example.com', path: '/' }
-  ]);
-}"
-```
-
-## Local Storage
-
-### List All localStorage Items
-
-```bash
-playwright-cli localstorage-list
-```
-
-### Get Single Value
-
-```bash
-playwright-cli localstorage-get token
-```
-
-### Set Value
-
-```bash
-playwright-cli localstorage-set theme dark
-```
-
-### Set JSON Value
-
-```bash
-playwright-cli localstorage-set user_settings '{"theme":"dark","language":"en"}'
-```
-
-### Delete Single Item
-
-```bash
-playwright-cli localstorage-delete token
-```
-
-### Clear All localStorage
-
-```bash
-playwright-cli localstorage-clear
-```
-
-### Advanced: Multiple Operations
-
-For complex scenarios like setting multiple values at once, use `run-code`:
-
-```bash
-playwright-cli run-code "async page => {
-  await page.evaluate(() => {
-    localStorage.setItem('token', 'jwt_abc123');
-    localStorage.setItem('user_id', '12345');
-    localStorage.setItem('expires_at', Date.now() + 3600000);
-  });
-}"
-```
-
-## Session Storage
-
-### List All sessionStorage Items
-
-```bash
-playwright-cli sessionstorage-list
-```
-
-### Get Single Value
-
-```bash
-playwright-cli sessionstorage-get form_data
-```
-
-### Set Value
-
-```bash
-playwright-cli sessionstorage-set step 3
-```
-
-### Delete Single Item
-
-```bash
-playwright-cli sessionstorage-delete step
-```
-
-### Clear sessionStorage
-
-```bash
-playwright-cli sessionstorage-clear
-```
-
-## IndexedDB
-
-### List Databases
-
-```bash
-playwright-cli run-code "async page => {
-  return await page.evaluate(async () => {
-    const databases = await indexedDB.databases();
-    return databases;
-  });
-}"
-```
-
-### Delete Database
-
-```bash
-playwright-cli run-code "async page => {
-  await page.evaluate(() => {
-    indexedDB.deleteDatabase('myDatabase');
-  });
-}"
-```
-
-## Common Patterns
-
-### Authentication State Reuse
-
-```bash
-# Step 1: Login and save state
-playwright-cli open https://app.example.com/login
-playwright-cli snapshot
-playwright-cli fill e1 "user@example.com"
-playwright-cli fill e2 "password123"
-playwright-cli click e3
-
-# Save the authenticated state
-playwright-cli state-save auth.json
-
-# Step 2: Later, restore state and skip login
-playwright-cli state-load auth.json
-playwright-cli open https://app.example.com/dashboard
-# Already logged in!
-```
-
-### Save and Restore Roundtrip
-
-```bash
-# Set up authentication state
-playwright-cli open https://example.com
-playwright-cli eval "() => { document.cookie = 'session=abc123'; localStorage.setItem('user', 'john'); }"
-
-# Save state to file
-playwright-cli state-save my-session.json
-
-# ... later, in a new session ...
-
-# Restore state
-playwright-cli state-load my-session.json
-playwright-cli open https://example.com
-# Cookies and localStorage are restored!
-```
-
-## Security Notes
-
-- Never commit storage state files containing auth tokens
-- Add `*.auth-state.json` to `.gitignore`
-- Delete state files after automation completes
-- Use environment variables for sensitive data
-- By default, sessions run in-memory mode which is safer for sensitive operations
+这不是完整浏览器备份，不要假设会恢复标签页或 `sessionStorage`。用目标页面显示的身份验证结果，结束后按授权处理临时凭据和导入了登录态的测试 profile

@@ -3,7 +3,8 @@
 # Sends text to a specific tmux pane and presses Enter.
 # Long messages are chunked to avoid TUI input buffer drops.
 
-PANE_ID=$1
+set -euo pipefail
+PANE_ID=${1:?Usage: send.sh <pane_id> <command_string>}
 shift
 COMMAND="$*"
 

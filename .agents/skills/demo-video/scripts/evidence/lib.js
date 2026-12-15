@@ -1,19 +1,21 @@
 // 路线 E 公共函数：由 build.sh 拼进每个场景脚本（run-code 不支持 import）
-// 运行环境是 playwright-cli run-code 沙箱：没有 URL / require / process / fs，用到会让会话崩溃
+// run-code 支持 URL；依赖 Node.js 模块或环境变量的操作放在外层脚本
 // build.sh 会在本文件前注入 const OUT = '<产物目录>'
 
-/** 当前顶部提示条；新的显示后再销毁旧的，避免闪烁 */
+/** 新提示条显示后再销毁旧的，避免闪烁 */
 let __hud
 
 /**
- * 在画面顶部显示提示条（只进录屏，pointer-events: none，不影响操作）
+ * 显示顶部提示条或底部字幕（只进录屏，pointer-events: none，不影响操作）
  * @param {string} text
  * @param {{ position?: 'top' | 'bottom' }} [opts]
  */
 async function hud(page, text, opts = {}) {
   const edge = opts.position === 'bottom' ? 'bottom:10px' : 'top:10px'
   const old = __hud
-  __hud = await page.screencast.showOverlay(`<div style="position:absolute;${edge};left:50%;transform:translateX(-50%);padding:8px 14px;background:rgba(17,17,17,.82);color:#fff;border-radius:10px;font:600 13px -apple-system,system-ui,sans-serif;white-space:nowrap">${text}</div>`)
+  __hud = await page.screencast.showOverlay(
+    `<div style="position:absolute;${edge};left:50%;transform:translateX(-50%);padding:8px 14px;background:rgba(17,17,17,.82);color:#fff;border-radius:10px;font:600 13px -apple-system,system-ui,sans-serif;white-space:nowrap">${text}</div>`,
+  )
   if (old) await old.dispose()
 }
 
@@ -37,8 +39,7 @@ async function chapter(page, title, description, duration = 1800) {
  */
 async function record(page, name, fn, size = { width: 1440, height: 900 }) {
   const [w, h] = await page.evaluate(() => [innerWidth, innerHeight])
-  if (w !== size.width || h !== size.height)
-    throw new Error(`视口 ${w}x${h} 与录制尺寸不同，先执行 playwright-cli resize ${size.width} ${size.height}`)
+  if (w !== size.width || h !== size.height) throw new Error(`视口 ${w}x${h} 与录制尺寸不同，先执行 playwright-cli resize ${size.width} ${size.height}`)
   await page.screencast.start({ path: `${OUT}/videos/${name}.webm`, size })
   try {
     return await fn()
@@ -93,11 +94,13 @@ async function installNetLog(page, opts) {
           const dec = new TextDecoder()
           let buf = ''
           let eventName
-
           ;(async () => {
             for (;;) {
               const { done, value } = await reader.read()
-              if (done) { entry.tEnd = Date.now(); break }
+              if (done) {
+                entry.tEnd = Date.now()
+                break
+              }
 
               const chunk = dec.decode(value, { stream: true })
               if (entry.body.length < 2_000_000) entry.body += chunk
@@ -120,7 +123,9 @@ async function installNetLog(page, opts) {
                 else if (line === '') eventName = undefined
               }
             }
-          })().catch(() => { entry.tEnd = Date.now() })
+          })().catch(() => {
+            entry.tEnd = Date.now()
+          })
         }
         return resp
       }

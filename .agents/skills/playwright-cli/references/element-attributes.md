@@ -1,23 +1,18 @@
-# Inspecting Element Attributes
+# 读取元素属性
 
-When the snapshot doesn't show an element's `id`, `class`, `data-*` attributes, or other DOM properties, use `eval` to inspect them.
-
-## Examples
+快照看角色和名称；查 `data-*`、当前值或计算样式用 `eval`，把 `ref` 放在函数后面
 
 ```bash
-playwright-cli snapshot
-# snapshot shows a button as e7 but doesn't reveal its id or data attributes
+playwright-cli -s=notes-check snapshot
+playwright-cli -s=notes-check eval 'el => ({
+  id: el.id,
+  testId: el.getAttribute("data-testid"),
+  display: getComputedStyle(el).display
+})' e5
 
-# get the element's id
-playwright-cli eval "el => el.id" e7
-
-# get all CSS classes
-playwright-cli eval "el => el.className" e7
-
-# get a specific attribute
-playwright-cli eval "el => el.getAttribute('data-testid')" e7
-playwright-cli eval "el => el.getAttribute('aria-label')" e7
-
-# get a computed style property
-playwright-cli eval "el => getComputedStyle(el).display" e7
+playwright-cli -s=notes-check eval 'el => el.value' e4
 ```
+
+- `getAttribute('value')` 读的是属性，不一定等于输入框当前值。比较表单状态时读 `value` 或 `checked`
+- `display` 不能证明元素可点击。怀疑遮挡或布局问题时，对照截图和真实点击结果
+- 只读所需字段，不输出密码或整页内容

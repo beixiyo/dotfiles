@@ -64,7 +64,7 @@ capture_session_id() {
 }
 
 # codex 的致命报错有两种形态：`ERROR: 用量超限` 和 `<时间戳> ERROR <模块>: ...`
-# 它们不都意味着整轮失败（超时被杀时也会留下），所以只提示不参与判定
+# 行首 ERROR: 判失败；带时间戳的模块日志仅供排查
 stderr_errors() { grep -aE '^ERROR:|[0-9]Z +ERROR ' "$RUN_DIR/stderr.log" 2>/dev/null; }
 
 # ── 完成判定：退出码 0 单独不算成功
@@ -72,9 +72,9 @@ evaluate() {
   local exit_code="$1" reasons=()
   [ "$exit_code" -ne 0 ] && reasons+=("exit code $exit_code")
   [ -s "$RUN_DIR/answer.md" ] || reasons+=("answer.md 缺失或为空")
-  if [ -s "$RUN_DIR/events.jsonl" ]; then
-    grep -q '"turn\.completed"' "$RUN_DIR/events.jsonl" || reasons+=("事件流无 turn.completed")
-  fi
+  # 兼容旧版混入的非 JSON 提示，不能把消息正文里的事件名当作完成事件
+  jq -Rn -e 'any(inputs | fromjson?; .type? == "turn.completed")' "$RUN_DIR/events.jsonl" >/dev/null \
+    || reasons+=("事件流无 turn.completed")
   grep -q '^ERROR:' "$RUN_DIR/stderr.log" 2>/dev/null && reasons+=("stderr 出现 ERROR:")
   if [ ${#reasons[@]} -eq 0 ]; then echo ""; else printf '%s; ' "${reasons[@]}"; fi
 }
@@ -177,6 +177,7 @@ cmd_start() {
   fi
   [ -n "$model" ] || die "缺 --model 或 --agent"
   command -v codex >/dev/null 2>&1 || die "PATH 里找不到 codex"
+  command -v jq >/dev/null 2>&1 || die "PATH 里找不到 jq"
   [ -n "$resume" ] && [ -n "$fork" ] && die "--resume 和 --fork 只能给一个"
   [ -d "$cwd" ] || die "工作目录不存在：$cwd"
 
@@ -287,7 +288,7 @@ cmd_status() {
   [ -s "$RUN_DIR/session_id" ] && echo "session_id: $(cat "$RUN_DIR/session_id")  # 续聊用 --resume 传它"
 
   local errs; errs=$(stderr_errors | head -3)
-  [ -n "$errs" ] && { echo "stderr 里的 ERROR（仅提示，不参与判定）:"; printf '  %s\n' "$errs"; }
+  [ -n "$errs" ] && { echo "stderr 里的 ERROR（仅行首 ERROR: 判失败）:"; printf '  %s\n' "$errs"; }
   return 0
 }
 

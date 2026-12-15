@@ -1,225 +1,82 @@
-# Browser Session Management
+# 会话、持久化与接入已有应用
 
-Run multiple isolated browser sessions concurrently with state persistence.
+`-s` 选择会话，`--persistent` 或 `--profile` 保留浏览器数据。不同会话同时打开同一 profile 会争用目录锁
 
-## Named Browser Sessions
+## 并行验证两个身份
 
-Use `-s` flag to isolate browser contexts:
-
-```bash
-# Browser 1: Authentication flow
-playwright-cli -s=auth open https://app.example.com/login
-
-# Browser 2: Public browsing (separate cookies, storage)
-playwright-cli -s=public open https://example.com
-
-# Commands are isolated by browser session
-playwright-cli -s=auth fill e1 "user@example.com"
-playwright-cli -s=public snapshot
-```
-
-## Browser Session Isolation Properties
-
-Each browser session has independent:
-- Cookies
-- LocalStorage / SessionStorage
-- IndexedDB
-- Cache
-- Browsing history
-- Open tabs
-
-## Browser Session Commands
+临时切换账号用隔离标签页。并行控制页面或重启后要保留各自登录态时，分开会话和持久化目录
 
 ```bash
-# List all browser sessions
-playwright-cli list
-
-# Stop a browser session (close the browser)
-playwright-cli close                # stop the default browser
-playwright-cli -s=mysession close   # stop a named browser
-
-# Stop all browser sessions
-playwright-cli close-all
-
-# Forcefully kill all daemon processes (for stale/zombie processes)
-playwright-cli kill-all
-
-# Delete browser session user data (profile directory)
-playwright-cli delete-data                # delete default browser data
-playwright-cli -s=mysession delete-data   # delete named browser data
+playwright-cli -s=notes-check tab-new http://localhost:3000 --isolated-context=reader
+playwright-cli -s=notes-check tab-list
+# 按 tab-list 的编号切回原页面
+playwright-cli -s=notes-check tab-select 0
 ```
 
-## Environment Variable
-
-Set a default browser session name via environment variable:
+普通标签页不会隔离账号。同名隔离上下文中的标签页共享 Cookie 和本地存储
 
 ```bash
-export PLAYWRIGHT_CLI_SESSION="mysession"
-playwright-cli open example.com  # Uses "mysession" automatically
+# 两个独立持久化会话
+playwright-cli -s=notes-owner open http://localhost:3000 --persistent
+playwright-cli -s=notes-reader open http://localhost:3000 --persistent
 ```
 
-## Common Patterns
+跨工作目录复用登录态时指定同一自动化专用目录，例如 `playwright-cli -s=notes-owner open http://localhost:3000 --profile="$HOME/.local/share/playwright-profiles/notes-owner"`。不要指向日常浏览器目录
 
-### Concurrent Scraping
+同一 shell 可用 `export PLAYWRIGHT_CLI_SESSION=notes-owner`。工具调用不一定共享环境变量，不确定时显式传 `-s`
+
+遇到目录锁先查 `playwright-cli list --all`，无法确认归属时另选会话和目录，不清理别人的进程或数据
+
+## 闲置超时与恢复
+
+无头会话默认闲置一小时后关闭。`open --idle-timeout=1800000` 改为 30 分钟（单位毫秒），`0` 禁用超时。`--headed` 和 `attach` 默认不超时；`attach` 显式设置超时后到期只断开连接
+
+提示浏览器未打开时，用 `list` 核对会话名和工作目录，再按原配置 `open` 或 `attach`。未提交的页面数据可能丢失，先核对账号和操作结果，不直接重放提交、付款等动作
+
+## 关闭会话与删除数据
+
+以下清理命令须经用户明确授权，先用 `list --all` 核对归属和影响范围
+
+| 命令 | 作用范围和风险 |
+| --- | --- |
+| `playwright-cli close-all` | 关闭当前工作区的全部会话。没有独立工作区的目录可能共用全局会话 |
+| `playwright-cli kill-all` | 强制终止匹配的 Playwright 后台进程，可能跨工作区并丢失录制。仅用于无法正常关闭的残留进程 |
+| `playwright-cli -s=notes-check delete-data` | 停止指定会话，删除 CLI 管理的会话记录和持久化数据，可能丢失登录态。不清理外部 `--profile` 目录 |
+
+`-s` 不能把 `close-all` 或 `kill-all` 限定到单个会话。只清理某个站点的测试数据时，见[存储操作](storage-state.md)
+
+## 通过扩展接入
+
+扩展按浏览器配置文件安装。只能操作用户在连接页选中的标签页和本会话新开的标签页，但共享整个配置文件的登录态
 
 ```bash
-#!/bin/bash
-# Scrape multiple sites concurrently
-
-# Start all browsers
-playwright-cli -s=site1 open https://site1.com &
-playwright-cli -s=site2 open https://site2.com &
-playwright-cli -s=site3 open https://site3.com &
-wait
-
-# Take snapshots from each
-playwright-cli -s=site1 snapshot
-playwright-cli -s=site2 snapshot
-playwright-cli -s=site3 snapshot
-
-# Cleanup
-playwright-cli close-all
+# 连接 Chrome 默认配置；Edge 改用 --extension=msedge
+playwright-cli attach --extension=chrome --session=notes-user
+# 用户在连接页选好标签页后，按标题和地址核对目标
+playwright-cli -s=notes-user tab-list
+playwright-cli -s=notes-user snapshot
+playwright-cli -s=notes-user detach
 ```
 
-### A/B Testing Sessions
+- **区分多个任务**：`--session` 也是扩展标签组的标题，接入时可加 `--session-color=blue`。不希望重组用户标签页时用 `--no-tab-group`
+- **多个账号或提示找不到扩展**：用 `playwright-cli list --all` 查看各配置文件是否装了扩展，按输出使用对应的接入命令，例如 `playwright-cli attach --cdp="extension://chrome/Profile 1" --session=notes-user`。这里的 `extension://` 仍走扩展。无法确定账号时先问用户，不要逐个尝试
+- **找不到目标页面**：请用户在连接页选择目标标签页。若已接入多个页面，用 `tab-select` 选择正确编号再取快照，不要用 `goto` 覆盖用户正在浏览的页面
+- **断开连接**：默认只用 `detach`。`detach --close-tabs` 连用户原先选中的标签页也会关闭，仅在用户明确要求关闭整个会话的标签页时使用
+
+## 通过 CDP 接入
+
+CDP 不隔离已有登录态和数据，只接入用户指定或本次测试启动的实例
+
+1. 从项目启动参数、日志或用户提供的信息确认调试地址。Electron 的 `--remote-debugging-port` 对应 Chromium 页面，`--inspect` 是主进程调试端口，不能代替。没有页面调试地址时先确认能否重启测试实例，不擅自重启日常应用或开放端口
+2. 已启用远程调试的 Chrome / Edge 也可用 `list --all` 给出的 `--cdp=remote-debugging://chrome` 或 `--cdp=remote-debugging://msedge`。这会接入整个浏览器，不能当作扩展授权失败后的自动替代方案
+3. Electron 多个窗口可能对应多个页面。用 `tab-list` 核对标题和地址，切换后重新获取快照
 
 ```bash
-# Test different user experiences
-playwright-cli -s=variant-a open "https://app.com?variant=a"
-playwright-cli -s=variant-b open "https://app.com?variant=b"
-
-# Compare
-playwright-cli -s=variant-a screenshot
-playwright-cli -s=variant-b screenshot
+playwright-cli attach --cdp=http://127.0.0.1:9222 --session=notes-debug
+playwright-cli -s=notes-debug tab-list
+playwright-cli -s=notes-debug tab-select 1
+playwright-cli -s=notes-debug snapshot
+playwright-cli -s=notes-debug detach
 ```
 
-### Persistent Profile
-
-By default, browser profile is kept in memory only. Use `--persistent` flag on `open` to persist the browser profile to disk:
-
-```bash
-# Use persistent profile (auto-generated location)
-playwright-cli open https://example.com --persistent
-
-# Use persistent profile with custom directory
-playwright-cli open https://example.com --profile=/path/to/profile
-```
-
-## Attaching to a Running Browser
-
-Use `attach` to connect to a browser that is already running, instead of launching a new one.
-
-### Attach by channel name
-
-Connect to a running Chrome or Edge instance by its channel name. The browser must have remote debugging enabled — navigate to `chrome://inspect/#remote-debugging` in the target browser and check "Allow remote debugging for this browser instance".
-
-```bash
-# Attach to Chrome
-playwright-cli attach --cdp=chrome
-
-# Attach to Chrome Canary
-playwright-cli attach --cdp=chrome-canary
-
-# Attach to Microsoft Edge
-playwright-cli attach --cdp=msedge
-
-# Attach to Edge Dev
-playwright-cli attach --cdp=msedge-dev
-```
-
-Supported channels: `chrome`, `chrome-beta`, `chrome-dev`, `chrome-canary`, `msedge`, `msedge-beta`, `msedge-dev`, `msedge-canary`.
-
-When `--session` is not provided, the session is named after the channel (e.g. `--cdp=msedge` creates a session called `msedge`), so parallel attaches to Chrome and Edge don't collide on `default`. Pass `--session=<name>` to override.
-
-### Attach via CDP endpoint
-
-Connect to a browser that exposes a Chrome DevTools Protocol endpoint:
-
-```bash
-playwright-cli attach --cdp=http://localhost:9222
-```
-
-### Attach via browser extension
-
-Connect to a browser with the Playwright extension installed:
-
-```bash
-playwright-cli attach --extension
-```
-
-### Detach
-
-Tear down an attached session without affecting the external browser:
-
-```bash
-# Detach the default attached session
-playwright-cli detach
-
-# Detach a specific attached session
-playwright-cli -s=msedge detach
-```
-
-`detach` only works on sessions created via `attach`. For sessions created via `open`, use `close`.
-
-## Default Browser Session
-
-When `-s` is omitted, commands use the default browser session:
-
-```bash
-# These use the same default browser session
-playwright-cli open https://example.com
-playwright-cli snapshot
-playwright-cli close  # Stops default browser
-```
-
-## Browser Session Configuration
-
-Configure a browser session with specific settings when opening:
-
-```bash
-# Open with config file
-playwright-cli open https://example.com --config=.playwright/my-cli.json
-
-# Open with specific browser
-playwright-cli open https://example.com --browser=firefox
-
-# Open in headed mode
-playwright-cli open https://example.com --headed
-
-# Open with persistent profile
-playwright-cli open https://example.com --persistent
-```
-
-## Best Practices
-
-### 1. Name Browser Sessions Semantically
-
-```bash
-# GOOD: Clear purpose
-playwright-cli -s=github-auth open https://github.com
-playwright-cli -s=docs-scrape open https://docs.example.com
-
-# AVOID: Generic names
-playwright-cli -s=s1 open https://github.com
-```
-
-### 2. Always Clean Up
-
-```bash
-# Stop browsers when done
-playwright-cli -s=auth close
-playwright-cli -s=scrape close
-
-# Or stop all at once
-playwright-cli close-all
-
-# If browsers become unresponsive or zombie processes remain
-playwright-cli kill-all
-```
-
-### 3. Delete Stale Browser Data
-
-```bash
-# Remove old browser data to free disk space
-playwright-cli -s=oldsession delete-data
-```
+找不到目标时检查实例和窗口是否暴露为页面，不用 `goto` 覆盖其他窗口。原生菜单、系统弹窗、窗口层级和毛玻璃效果不在页面快照里，参见 `native-ui-lab`

@@ -1,39 +1,34 @@
-# Running Playwright Tests
+# 运行与调试 Playwright 测试
 
-To run Playwright tests, use the `npx playwright test` command, or a package manager script. To avoid opening the interactive html report, use `PLAYWRIGHT_HTML_OPEN=never` environment variable.
+`playwright test` 依赖项目安装的测试运行器，不能用全局 `playwright-cli` 代替
+
+## 先复现失败
+
+优先用项目脚本保留环境变量、服务和登录准备。直接运行时先查本地参数，不为调试升级或初始化项目
 
 ```bash
-# Run all tests
-PLAYWRIGHT_HTML_OPEN=never npx playwright test
-
-# Run all tests through a custom npm script
-PLAYWRIGHT_HTML_OPEN=never npm run special-test-command
+npx --no-install playwright test --help
+# 换成实际文件；只跑一个用例时可追加 -g '用例名'
+PLAYWRIGHT_HTML_OPEN=never npx --no-install playwright test tests/notes.spec.ts
 ```
 
-# Debugging Playwright Tests
+## 接入暂停中的测试
 
-To debug a failing Playwright test, run it with `--debug=cli` option. This command will pause the test at the start and print the debugging instructions.
-
-**IMPORTANT**: run the command in the background and check the output until "Debugging Instructions" is printed. Make sure to stop the command after you have finished.
-
-Once instructions containing a session name are printed, use `playwright-cli` to attach the session and explore the page.
+项目版本支持 `--debug=cli` 时，在后台运行并保留输出和进程句柄：
 
 ```bash
-# Run the test
-PLAYWRIGHT_HTML_OPEN=never npx playwright test --debug=cli
-# ...
-# ... debugging instructions for "tw-abcdef" session ...
-# ...
+PLAYWRIGHT_HTML_OPEN=never npx --no-install playwright test tests/notes.spec.ts --debug=cli
+```
 
-# Attach to the test
+从 `Debugging Instructions` 读取本次会话名，替换下例所有 `tw-abcdef`。没有会话名时先看启动错误，不要猜端口或另起浏览器
+
+```bash
 playwright-cli attach tw-abcdef
+playwright-cli -s=tw-abcdef step-over
+playwright-cli -s=tw-abcdef snapshot
+playwright-cli -s=tw-abcdef resume
 ```
 
-Keep the test running in the background while you explore and look for a fix.
-The test is paused at the start, so you should step over or pause at a particular location
-where the problem is most likely to be.
+测试可能停在导航前，空白页不一定是故障。用 `step-over` 执行到失败动作前，核对定位、数据和请求
 
-Every action you perform with `playwright-cli` generates corresponding Playwright TypeScript code.
-This code appears in the output and can be copied directly into the test. Most of the time, a specific locator or an expectation should be updated, but it could also be a bug in the app. Use your judgement.
-
-After fixing the test, stop the background test run. Rerun to check that test passes.
+手动操作会改变测试状态。确认调试进程退出后，去掉 `--debug=cli` 重跑原用例。参见[生成与修复测试](test-generation.md)

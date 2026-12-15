@@ -7,8 +7,8 @@
 | | C. 录制真实操作 | E. 测试取证录屏 |
 |---|---|---|
 | 目的 | 好看的演示成片 | 证明行为与耗时，配合测试报告 |
-| 驱动 | `record.ts` 自己启动浏览器 | `playwright-cli` 已有会话（复用登录态），`run-code` 执行 |
-| 画面 | CDP 逐帧，2x 高清，可后期推镜 | `page.screencast`，带章节卡和提示条 |
+| 驱动 | CLI 直接录制，或 `record.ts` 自己启动浏览器 | `playwright-cli` 已有会话（复用登录态），`run-code` 执行 |
+| 画面 | 可直接加操作标注，或用 CDP 逐帧录制供后期推镜 | `page.screencast`，带章节卡和提示条 |
 | 数据 | 无 | 网络日志 → 每个请求、每个流式事件的到达时间 |
 | 未上线接口 | 不涉及 | 可用 `context.route` 写有状态的 mock 服务端 |
 
@@ -27,7 +27,7 @@ scripts/evidence/
 | `installNetLog(page, { match })` | 包住 `window.fetch`，按 URL 正则记录请求；逐行解析 SSE，记下每个事件名（`event:` 行或 JSON 的 `type` / `event` 字段）的到达时间 |
 | `record(page, name, fn, size?)` | 录 `OUT/videos/<name>.webm`；出错也会停止录制；视口与 size 不一致时直接报错 |
 | `chapter(page, title, desc, ms?)` | 全屏章节卡 |
-| `hud(page, text)` / `hudClear()` | 顶部提示条，替换时不闪烁 |
+| `hud(page, text, opts?)` / `hudClear()` | 默认在顶部显示提示条；传 `{ position: 'bottom' }` 改为底部字幕，替换时不闪烁 |
 | `waitFor(page, label, pred, { timeout, match })` | 每秒检查条件并刷新提示条，返回耗时（约 1s 精度，给观众看） |
 | `netState(page, match)` | 最新一条请求的序号、状态、最新事件、是否结束 |
 | `waitNetDone(page, match, before, label)` | 等到请求数超过 before 且最新一条已读完 |
@@ -39,25 +39,27 @@ scripts/evidence/
 
 `resize` 只设置页面视口，不保证录制尺寸相同。UI 证据必须显式传入输出尺寸，默认与视口的 CSS 像素尺寸一致；移动端按其实际视口
 
-使用本路线 `record(page, name, fn, size)` 时显式传 `size`，并先设置同尺寸视口；辅助函数会检查一致性。直接用 CLI 时先查看当前版本 `playwright-cli video-start --help`，支持 `--size` 的版本用：
+`record()` 固定输出 WebM，需要与 Playwright 版本匹配的 FFmpeg。先设置视口，再传入相同的 `size`，辅助函数会检查两者是否一致
+
+只需录屏、不需要 `record()` 管理场景时，可直接用 CLI。下面以非扩展模式的 Chromium 为例；Firefox、WebKit 或扩展接入时改用 `evidence.webm`，格式与依赖见 [Playwright 录屏](../../playwright-cli/references/video-recording.md)
 
 ```bash
 playwright-cli -s=ev resize 1440 900
-playwright-cli -s=ev video-start evidence.webm --size=1440x900
+playwright-cli -s=ev video-start evidence.mp4 --size=1440x900
 # 执行真实交互，留出观看操作前后状态的时间
 playwright-cli -s=ev video-stop
 ```
 
 CLI 若不支持尺寸参数，改用可显式传尺寸的 `record()`，不要退回不带尺寸的录制。录制期间不改变视口或窗口大小，避免中途重新缩放；需要变化时分段录制
 
-成片（包括转码后的最终文件）必须检查：
+检查成片（包括转码后的最终文件），把 `evidence.mp4` 换成实际产物路径：
 
 ```bash
 ffprobe -v error -select_streams v:0 \
   -show_entries stream=codec_name,width,height,r_frame_rate,avg_frame_rate:format=duration,size,bit_rate \
-  -of json evidence.webm
+  -of json evidence.mp4
 # 示例取第2秒；实际选择含小字和关键结果的一帧，不加 scale
-ffmpeg -v error -ss 2 -i evidence.webm -frames:v 1 keyframe.png
+ffmpeg -v error -ss 2 -i evidence.mp4 -frames:v 1 keyframe.png
 ```
 
 对照录制目标核对实际宽高；帧率、编码、码率、时长和字节数记录实测值
@@ -73,7 +75,7 @@ ffmpeg -v error -ss 2 -i evidence.webm -frames:v 1 keyframe.png
    playwright-cli -s=ev state-save auth.json      # 崩溃后 state-load auth.json 恢复；含 token，用完删除
    playwright-cli -s=ev resize 1440 900           # 必须用 CLI 调；run-code 里 setViewportSize 仍会留灰边
    ```
-3. 写场景主体 `s01.body.js`（模板见下），拼接并执行，返回值存成 JSON
+3. 写场景主体 `s01.body.js`（模板见下），拼接并执行。`--raw` 会把返回的对象写成 JSON，直接返回对象，不要再 `JSON.stringify()`，否则读到的是字符串
    ```bash
    # SKILL_DIR 为本 skill 的实际目录
    B="$SKILL_DIR/scripts/evidence/build.sh"
@@ -103,12 +105,12 @@ const result = await record(page, 's01-send', async () => {
   await page.screenshot({ path: `${OUT}/shots/s01-done.png` })
   return { ms }
 }, { width: 1440, height: 900 })
-return JSON.stringify({ result, timings: await timings(page, M) })
+return { result, timings: await timings(page, M) }
 ```
 
 ## 后端还没上线的接口：有状态 mock
 
-`playwright-cli route` 命令只能返回固定内容。接口之间有联动（如 PUT 后 GET 结果变化）时，在 `run-code` 里用 `context.route` 写一个最小服务端，状态挂在 context 上，场景脚本可以直接调用它模拟后端事件：
+固定响应、改请求头或转发请求用 [CLI `route`](../../playwright-cli/references/request-mocking.md)。接口之间有联动（如 PUT 后 GET 结果变化）时，在 `run-code` 里用 `context.route` 写一个最小服务端，状态挂在 context 上，场景脚本可以直接调用它模拟后端事件：
 
 ```js
 async page => {
@@ -135,7 +137,7 @@ mock 只能证明客户端按接口文档工作，不能证明真实后端也这
 
 ## 坑
 
-- **run-code 沙箱没有 `URL`、`require`、`process`、`fs`**：用到就会让会话崩溃，之后的命令只报 `Session closed`。原始报错在 `~/Library/Caches/ms-playwright/daemon/<hash>/<session>.err`
+- **`run-code` 不是完整的 Node.js 环境**：可直接用 `new URL(page.url())` 解析地址；不能依赖 `require`、`process` 或 `fs`。文件读写和环境变量处理放在外层脚本，详见 [运行代码](../../playwright-cli/references/running-code.md)
 - **网络日志在页面里**：每次导航都会清空，跨导航的数据要先 `timings()` 取出
 - **提示条和 route 跨 run-code 保留**：上一次脚本中途出错留下的提示条会进下一段视频，用 `record()` 包裹可以避免；已经残留时重开会话
 - **注册时机**：在请求发出后才注册的监听或 route 拦不到那次请求；首屏请求要先注册再 reload
@@ -145,11 +147,11 @@ mock 只能证明客户端按接口文档工作，不能证明真实后端也这
 
 ## 交付
 
-1. 压缩：保持时长，降分辨率和帧率
+1. WebM 需要压缩时，保持时长，按文字可读性决定是否降低分辨率和帧率
    ```bash
    ffmpeg -v error -i in.webm -vf "scale=1280:-2,fps=15" -c:v libvpx-vp9 -crf 40 -b:v 0 -an out.webm
    ```
    实测：9 段共 43MB 压到约 10.5MB，界面文字仍清楚
-2. 要发给别人的单文件报告：把视频转成 `data:video/webm;base64,...` 写进 `<video src>`，不留本机路径。实测 14MB 的单文件 HTML 浏览器能正常打开和播放
+2. 要发给别人的单文件报告：按实际格式把视频转成 `data:video/webm;base64,...` 或 `data:video/mp4;base64,...` 写进 `<video src>`，不留本机路径。实测 14MB 的单文件 HTML 浏览器能正常打开和播放
 3. 用本地 HTTP 服务打开成品检查每段视频都能加载（`video.readyState`、`duration`），不要只看 `file://`
 4. 测试数据被改动（新建、编辑了什么）要写进报告；含 token 的 `auth.json` 等文件删除

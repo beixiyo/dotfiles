@@ -1,267 +1,73 @@
 ---
 name: tanstack-query
-description: 编写、修改、审查或解释 TanStack Query 代码时使用，覆盖 useQuery、useMutation、QueryClient、query key、缓存同步、预取、失效、乐观更新、并发 mutation 和 v4/v5 迁移。遇到服务器状态管理、请求缓存、列表与详情同步、mutation 后刷新、staleTime/gcTime、isPending/isFetching、setQueryData/setQueriesData、invalidateQueries 或 useMutationState 时使用
+description: >-
+  编写、审查、排查或解释 TanStack Query（React Query、Vue Query...）或 TanStack DB 时使用，包括 queryKey、useQuery、useInfiniteQuery、useMutation、QueryClient、invalidateQueries、setQueryData、预取、持久化和 useLiveQuery 关联查询；
+  也用于设计、实现或排查前端修改服务端数据的流程，包括表单保存、编辑草稿、自动保存、重复提交、乐观更新、多组件同步和并发修改，不限框架；
 ---
 
-项目不是 v5、API 语义不确定或涉及版本差异时，先查当前版本官方文档，不凭印象套用 v5
+- **未使用 TanStack 的项目**：直接读 [草稿、保存与并发](references/mutation.md)，参考如何区分草稿和提交值、避免重复提交、同步显示和处理并发
+- **使用 TanStack 的项目**：先确认实际安装的包、版本和已有封装。下面的 Query 行为以 v5 为例；迁移 v4/v5 或使用 DB 预发布版时，按对应版本的类型、源码和最小实验核对
 
-## 状态边界
+## 先分清数据在哪一层
 
-使用 TanStack Query 管理来自服务器、可能过期且需要同步的数据
+- **Query Cache**：按 `queryKey` 保存查询结果。不同 key 下的同一条记录不会自动同步
+- **Observer**：`useQuery` 通过它订阅缓存。`select` 和 `placeholderData` 只影响当前订阅者拿到的结果，不修改共享缓存
+- **Mutation Cache**：跟踪每次写操作，不是详情缓存
+- **DB Collection**：按行保存数据，可被多个实时查询订阅。先查页面究竟读哪一层，再决定更新哪一层
 
-不要把以下内容默认放入 Query Cache：
+## 缓存身份与匹配
 
-- 表单输入
-- 弹窗开关
-- 当前 tab
-- 尚未提交的纯本地草稿
-- 只属于单个组件的派生 UI 状态
+- 优先用 key factory 集中定义查询键，参考下方结构
+- key 包含所有影响查询结果的参数，如筛选、排序、租户、语言。默认哈希忽略普通对象字段顺序，保留数组元素顺序
+- 需要同时复用查询配置时，结合 `queryOptions` 封装
 
-Mutation 不会自动同步 Query Cache。调用方必须根据服务端响应决定写缓存还是失效查询
-
-## Query key
-
-顶层使用数组，并包含所有会改变 `queryFn` 结果的输入：
-
-```tsx
+```ts
 export const userKeys = {
   all: ['users'] as const,
-  lists: () => [...userKeys.all, 'list'] as const,
-  list: (filters: UserFilters) => [...userKeys.lists(), filters] as const,
-  details: () => [...userKeys.all, 'detail'] as const,
-  detail: (id: string) => [...userKeys.details(), id] as const,
+
+  listPrefix: () => [...userKeys.all, 'list'] as const,
+  list: (filters: UserFilters) =>
+    [...userKeys.listPrefix(), filters] as const,
+
+  detailPrefix: () => [...userKeys.all, 'detail'] as const,
+  detail: (id: string) =>
+    [...userKeys.detailPrefix(), id] as const,
 }
 ```
 
-遵循：
+- 普通分页的页码进 key；无限查询由 `pageParam` 驱动，两者不要共用 key
+- `getQueryData` 按完整 key 查找单个查询；`getQueriesData` 等批量操作默认支持数组前缀和对象部分字段匹配，精确匹配用 `exact: true`
+- `setQueryData` 针对单个 key，可创建缓存；`setQueriesData` 仅更新匹配的已有查询。两者都要不可变更新。单复数指查询数量，不是结果是否为数组
 
-- 从资源到范围再到参数：`resource → list/detail → filters/id`
-- 共享资源根前缀，支持精确和批量操作
-- 把分页、筛选、排序、租户、语言等查询输入放进 key
-- 对象属性顺序不影响哈希，数组元素顺序影响哈希
-- 不用互不相关的 `cards-todo`、`card-detail` 顶层 key 表示同一资源
-- 优先复用 factory，不在调用点散落字符串数组
+## 为什么没有请求，或请求后界面没变
 
-Query key 描述缓存身份，不会自动建立查询执行依赖
+- `staleTime`：数据更新后多久内算新鲜。过期本身不会触发请求
+- `gcTime`：最后一个订阅者离开后，缓存保留多久
+- 预取和正式读取应使用相同的 key 和 `staleTime`。只给 `prefetchQuery` 设置 `staleTime`，`useQuery` 仍可能在命中缓存后立即重查
 
-## useQuery
+**为什么调用了 `invalidateQueries`，却没发请求？**
 
-让 `queryFn` 抛出错误并消费 `AbortSignal`（仅在需要的情况下）
+它先把匹配的查询标记为失效，**不会删除缓存**。页面仍可显示旧数据。传入 `refetchType: 'none'` 时，只标记，不发请求
 
-```tsx
-const userQuery = useQuery({
-  queryKey: userKeys.detail(userId),
-  queryFn: ({ signal }) => api.user.get(userId, { signal }),
-  enabled: userId !== undefined,
-})
-```
+默认只重查**活跃查询**：至少有一个组件正在订阅这个 key，并且启用了查询。如果组件都已卸载，或剩下的组件都设置了 `enabled: false`，就不会重查
 
-v5 状态语义：
+对于已有数据的活跃查询，还要看 `staleTime`：
 
-| 状态             | 含义                                 |
-| ---------------- | ------------------------------------ |
-| `isPending`      | 尚无成功数据                         |
-| `isFetching`     | 当前正在请求，包括首次请求和 refetch |
-| `isLoading`      | `isPending && isFetching`            |
-| `isRefetching`   | 已有数据时正在重新请求               |
-| `isLoadingError` | 首次加载失败，没有可展示数据         |
-| `isRefetchError` | 已有数据时后台请求失败               |
+| `staleTime` | 会随时间过期吗？ | 默认调用 `invalidateQueries` 会重查吗？ | 手动调用 Hook 的 `refetch()` 呢？ |
+| --- | --- | --- | --- |
+| `Infinity` | 不会 | 会 | 会 |
+| `'static'`（支持该值的版本） | 不会 | 不会 | 会 |
 
-注意：
+- **请求是否成功**：`await` 完成不等于拿到了新数据。v5 的 `prefetchQuery` 不向调用方抛出请求错误；`invalidateQueries` 默认也不因重查失败而拒绝。需要知道重查是否失败时，检查查询结果或在重查选项中指定 `throwOnError: true`
+- **加载与占位状态**：区分 `status` 和 `fetchStatus`。`isLoading` 是 `isPending && isFetching`。展示占位数据时可以是 `success` 且正在请求；后台失败时也可能还有旧数据。检查 `isPlaceholderData` 和错误，不能用 `isFetchedAfterMount` 证明刷新成功
 
-- v5 `useQuery` 没有 `isIdle` 和 `remove`
-- v5 Query options 没有 `onSuccess`、`onError`、`onSettled`
-- stale 缓存仍可立即展示，随后可能后台 refetch
-- query key 变化不会无条件终止旧请求；底层请求必须消费 `signal`
-- `select` 只转换 observer 暴露的数据，不覆盖 Query Cache
+## 持久化查询缓存
 
-浏览器端默认 `staleTime: 0`，inactive query 默认 `gcTime: 5 分钟`
+`dehydrate` 导出缓存快照，`hydrate` 从快照恢复缓存，两者都不负责读写磁盘。`dehydrate` 默认按 `status === 'success'` 筛选查询：
 
-## QueryClient 方法选择
+- **可能保存未确认的修改**：用 `setQueryData` 乐观更新标题后，查询状态也是 `success`。如果只想备份已保存的标题，就在收到服务端确认时写盘
+- **可能漏掉已确认的数据**：后台刷新失败后，查询状态变成 `error`，即使内存里还有旧数据，新快照也会跳过这条查询。用新快照覆盖旧备份前，先确认是否需要保留这些数据
 
-| 目标                               | 方法                |
-| ---------------------------------- | ------------------- |
-| 读取一个精确 key                   | `getQueryData`      |
-| 更新一个精确 key                   | `setQueryData`      |
-| 按 filter 更新多个已有 Query       | `setQueriesData`    |
-| 标记 stale，并按策略 refetch       | `invalidateQueries` |
-| 立即重新请求                       | `refetchQueries`    |
-| 提前请求并填充缓存                 | `prefetchQuery`     |
-| 返回已有数据或请求数据             | `ensureQueryData`   |
-| 取消进行中的请求                   | `cancelQueries`     |
-| 删除匹配 Query                     | `removeQueries`     |
-| 清空 Query Cache 和 Mutation Cache | `clear`             |
+## 按问题读
 
-`setQueryData` 与 `setQueriesData` 的单复数指 Query 数量，不是缓存值是对象还是数组
-
-`setQueriesData`：
-
-- 使用 query filter 或 key 前缀匹配零到多个现有 Query
-- 对每个匹配 Query 分别调用 updater
-- 不创建新的 Query
-
-所有 cache updater 必须不可变更新，禁止直接修改 `old`
-
-## invalidateQueries
-
-把行为拆成两步理解：
-
-1. 所有匹配 Query 固定标记为 stale
-2. `refetchType` 决定哪些匹配 Query 立即请求
-
-| `refetchType` | 立即请求                             |
-| ------------- | ------------------------------------ |
-| `'active'`    | 只请求有 observer 的 Query，默认值   |
-| `'inactive'`  | 只请求无 observer 但仍有缓存的 Query |
-| `'all'`       | 请求 active 和 inactive Query        |
-| `'none'`      | 都不请求，只标记 stale               |
-
-## prefetchQuery
-
-`prefetchQuery` 不预测用户行为。调用方在悬停链接、即将跳转或接近下一页时主动调用
-
-预取和正式查询复用同一个 options factory，保证 query key 和 queryFn 一致：
-
-```tsx
-export function userDetailOptions(id: string) {
-  return queryOptions({
-    queryKey: userKeys.detail(id),
-    queryFn: ({ signal }) => api.user.get(id, { signal }),
-    staleTime: 60_000,
-  })
-}
-
-void queryClient.prefetchQuery(userDetailOptions(id))
-
-const userQuery = useQuery(userDetailOptions(id))
-```
-
-`prefetchQuery` 返回 `Promise<void>`，结果进入 Query Cache；后续相同 key 的 `useQuery` 读取该缓存
-
-## Mutation 后同步缓存
-
-按以下顺序选择：
-
-1. 服务端返回完整可信实体：用 `setQueryData` 更新详情
-2. 列表受分页、排序、筛选、权限或服务端派生字段影响：失效列表
-3. 响应不完整：失效相关 Query
-4. 只需当前 UI 立即反馈：使用 mutation `variables`
-5. 多个组件必须共享临时状态：才做 Cache 级乐观更新
-
-不要为了少一次请求在前端复制完整服务端排序和过滤逻辑
-
-请求成功后再 `setQueryData` 是使用 mutation 响应同步缓存，不是乐观更新
-
-## 乐观更新
-
-### 优先 UI 级乐观更新
-
-只影响当前界面时，使用：
-
-- `mutation.isPending`
-- `mutation.variables`：调用 `mutate(input)` 时传入的业务数据
-- `mutation.submittedAt`：库记录的提交时间，可区分并发 mutation
-- `mutation.isError`：失败后保留 variables 并提供重试
-
-跨组件读取时使用 `mutationKey + useMutationState`
-
-`useMutationState` 的 `select` 接收 Mutation Cache 中的库对象：
-
-- `mutation.state` 由 TanStack Query 管理
-- `mutation.state.variables` 是业务传给 `mutate` 的数据，由库保存
-- `mutation.state.submittedAt` 是库生成的时间戳
-- `select` 的返回对象由调用方自己定义
-
-它返回数组，因为一个 `mutationKey` 可能同时存在多个匹配 mutation
-
-### Cache 级乐观更新
-
-仅在多个 Query 消费者必须立即共享临时状态时使用：
-
-1. `cancelQueries`，防止 refetch 覆盖临时数据
-2. 保存 snapshot 或可逆 patch
-3. `setQueryData` 不可变更新
-4. `onError` 回滚本次修改
-5. `onSuccess` 用服务端完整结果覆盖临时值
-6. `onSettled` 返回 invalidation Promise 做最终校验
-
-```tsx
-const updateTodoMutation = useMutation({
-  mutationFn: updateTodo,
-
-  onMutate: async (patch) => {
-    const queryKey = todoKeys.detail(patch.id)
-    await queryClient.cancelQueries({ queryKey })
-    const previous = queryClient.getQueryData<Todo>(queryKey)
-
-    queryClient.setQueryData<Todo>(
-      queryKey,
-      old => old ? { ...old, ...patch } : old,
-    )
-
-    return { previous, queryKey }
-  },
-
-  onError: (_error, _patch, rollback) => {
-    if (rollback?.previous === undefined) return
-
-    queryClient.setQueryData(
-      rollback.queryKey,
-      rollback.previous,
-    )
-  },
-
-  onSuccess: (serverTodo) => {
-    queryClient.setQueryData(
-      todoKeys.detail(serverTodo.id),
-      serverTodo,
-    )
-  },
-
-  onSettled: (_data, _error, patch) =>
-    queryClient.invalidateQueries({
-      queryKey: todoKeys.detail(patch.id),
-    }),
-})
-```
-
-### 并发边界
-
-完整 snapshot 回滚不天然支持同一实体的并发修改，旧 mutation 失败可能覆盖新 mutation 的成功结果
-
-根据业务明确选择：
-
-- 禁止并发：禁用入口，或为同类 mutation 配置相同 `scope.id`
-- UI 级并发：用 `useMutationState` 数组和 `submittedAt` 分别展示
-- Cache 级并发：只撤销本次 patch，使用服务端版本号或 request id 防止旧结果回写
-
-不允许同一实体并发写入时，给它们相同的 `scope.id`，TanStack Query 会串行执行：
-
-```tsx
-const updateTodoMutation = useMutation({
-  mutationFn: updateTodo,
-  scope: {
-    id: `todo:${todoId}`,
-  },
-})
-
-updateTodoMutation.mutate({ id: todoId, title: 'A' })
-updateTodoMutation.mutate({ id: todoId, title: 'B' })
-// B 等 A 完成后再执行
-```
-
-TanStack Query 管理 mutation 状态，但不会替业务决定并发写入的冲突语义
-
-## 审查检查表
-
-- 是否确认真实 TanStack Query 版本
-- query key 是否包含全部查询输入
-- key 是否能按资源前缀批量匹配
-- 是否混淆 `isPending`、`isLoading` 和 `isFetching`
-- updater 是否原地修改缓存
-- mutation 后是否遗漏缓存同步
-- 是否把成功后写缓存误称为乐观更新
-- invalidation Promise 是否需要 return/await
-- 列表更新是否错误复制服务端规则
-- 乐观更新是否处理失败和并发
-- 本地 optimistic 状态是否被误当成服务端事实
+- `useMutation` 回调、乐观更新、`scope.id`、`useMutationState` → [Mutation 生命周期](references/mutation.md)

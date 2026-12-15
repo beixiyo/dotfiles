@@ -1,24 +1,36 @@
 #!/usr/bin/env bash
-# Usage: ./ai-tools/watch.sh <main_pane_id> <session_dir> [poll_interval_seconds]
-# Runs in the background. Polls for $SESSION_DIR/done, then notifies the main agent via tmux.
-#
-# On completion, injects into main pane:
-#   [AI_DONE] <session_dir>
+set -euo pipefail
 
-MAIN_PANE=$1
-SESSION_DIR=$2
+MAIN_PANE=${1:?Usage: watch.sh <main_pane_id> <session_dir> [poll_interval]}
+SESSION_DIR=${2:?Missing session directory}
 INTERVAL=${3:-5}
-
-if [ -z "$MAIN_PANE" ] || [ -z "$SESSION_DIR" ]; then
-    echo "Usage: $0 <main_pane_id> <session_dir> [poll_interval]" >&2
+TIMEOUT=${TMUX_AI_TIMEOUT:-3600}
+[[ -d $SESSION_DIR && $TIMEOUT =~ ^[1-9][0-9]*$ && $INTERVAL =~ ^[1-9][0-9]*$ ]] || {
+    echo 'Invalid session directory, timeout or interval' >&2
     exit 1
-fi
+}
 
-while true; do
-    if [ -f "$SESSION_DIR/done" ]; then
-        tmux send-keys -t "$MAIN_PANE" -l "[AI_DONE] $SESSION_DIR"
-        tmux send-keys -t "$MAIN_PANE" Enter
-        exit 0
+pane_alive() {
+    [[ $(tmux display-message -p -t "$1" '#{pane_id}:#{pane_dead}') == "$1:0" ]]
+}
+
+# 超时只结束等待，不关闭 pane，也不把未完成的输出当作结果
+while pane_alive "$MAIN_PANE"; do
+    if [[ -f $SESSION_DIR/failed ]]; then
+        notice=AI_FAILED
+    elif [[ -f $SESSION_DIR/done ]]; then
+        notice=AI_DONE
+    elif [[ -n ${SUB_PANE:-} ]] && ! pane_alive "$SUB_PANE"; then
+        notice=AI_FAILED
+    elif (( SECONDS >= TIMEOUT )); then
+        notice=AI_TIMEOUT
+    else
+        remaining=$((TIMEOUT - SECONDS))
+        sleep "$((INTERVAL < remaining ? INTERVAL : remaining))"
+        continue
     fi
-    sleep "$INTERVAL"
+
+    tmux send-keys -t "$MAIN_PANE" -l "[$notice] $SESSION_DIR"
+    tmux send-keys -t "$MAIN_PANE" Enter
+    exit 0
 done

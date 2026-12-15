@@ -1,143 +1,77 @@
-# Video Recording
+# 录制浏览器操作
 
-Capture browser automation sessions as video for debugging, documentation, or verification. Produces WebM (VP8/VP9 codec).
+要生成代码用[操作录制](interaction.md#把用户操作录成代码)，要关联请求用[追踪](tracing.md)。页面录像不包含 Electron 原生窗口边框、系统菜单或其他应用
 
-## Basic Recording
-
-```bash
-# Open browser first
-playwright-cli open
-
-# Start recording
-playwright-cli video-start demo.webm
-
-# Add a chapter marker for section transitions
-playwright-cli video-chapter "Getting Started" --description="Opening the homepage" --duration=2000
-
-# Navigate and perform actions
-playwright-cli goto https://example.com
-playwright-cli snapshot
-playwright-cli click e1
-
-# Add another chapter
-playwright-cli video-chapter "Filling Form" --description="Entering test data" --duration=2000
-playwright-cli fill e2 "test input"
-
-# Stop and save
-playwright-cli video-stop
-```
-
-## Best Practices
-
-### 1. Use Descriptive Filenames
+## 录制一段操作
 
 ```bash
-# Include context in filename
-playwright-cli video-start recordings/login-flow-2024-01-15.webm
-playwright-cli video-start recordings/checkout-test-run-42.webm
+playwright-cli -s=notes-video open --persistent
+playwright-cli -s=notes-video video-start demo.mp4 --fps=60 --cursor
+playwright-cli -s=notes-video video-chapter '保存笔记' --description='填写标题并提交' --duration=2000
+playwright-cli -s=notes-video goto http://localhost:3000/notes
+playwright-cli -s=notes-video snapshot
+playwright-cli -s=notes-video video-show-actions --duration=600 --position=top-right --highlight-style='outline: 2px solid #2563eb'
+playwright-cli -s=notes-video fill e4 'test-note'
+playwright-cli -s=notes-video click e5
+playwright-cli -s=notes-video video-hide-actions
+playwright-cli -s=notes-video snapshot
+playwright-cli -s=notes-video video-stop
+playwright-cli -s=notes-video close
 ```
 
-### 2. Record entire hero scripts.
+中断时也要先 `video-stop` 再关闭会话。分享前检查账号和令牌。重复录制用[脚本](running-code.md)和稳定定位器，不重放旧 `ref`
 
-When recording a video for the user or as a proof of work, it is best to create a code snippet and execute it with run-code.
-It allows inserting appropriate pauses between the actions and annotating the video. There are new Playwright APIs for that.
+## 光标与动作标注
 
-1) Perform scenario using CLI and take note of all locators and actions. You'll need those locators to request their bounding boxes for highlight.
-2) Create a file with the intended script for video (below). Use pressSequentially w/ delay for nice typing, make reasonable pauses.
-3) Use playwright-cli run-code --filename your-script.js
+- `--cursor` 会放慢操作，排查耗时或竞态时关闭。`--fps=60` 是目标帧率，不保证每秒有 60 张不同的画面
+- `video-show-actions` 作用于后续 CLI 操作。用 `--highlight-style` 设置目标框、`--point-style` 设置点击位置、`--title-style` 设置动作标题。只想临时向用户指认一个元素用 `highlight`
 
-**Important**: Overlays are `pointer-events: none` — they do not interfere with page interactions. You can safely keep sticky overlays visible while clicking, filling, or performing any actions on the page.
+## 脚本控制动作标注与字幕
+
+在 `video-start` 和 `video-stop` 之间用 [run-code](running-code.md) 执行。字幕 HTML 只用自编的静态内容，不直接拼入页面文本
 
 ```js
 async page => {
-  await page.screencast.start({ path: 'video.webm', size: { width: 1280, height: 800 } });
-  await page.goto('https://demo.playwright.dev/todomvc');
-
-  // Show a chapter card — blurs the page and shows a dialog.
-  // Blocks until duration expires, then auto-removes.
-  // Use this for simple use cases, but always feel free to hand-craft your own beautiful
-  // overlay via await page.screencast.showOverlay().
-  await page.screencast.showChapter('Adding Todo Items', {
-    description: 'We will add several items to the todo list.',
-    duration: 2000,
-  });
-
-  // Perform action
-  await page.getByRole('textbox', { name: 'What needs to be done?' }).pressSequentially('Walk the dog', { delay: 60 });
-  await page.getByRole('textbox', { name: 'What needs to be done?' }).press('Enter');
-  await page.waitForTimeout(1000);
-
-  // Show next chapter
-  await page.screencast.showChapter('Verifying Results', {
-    description: 'Checking the item appeared in the list.',
-    duration: 2000,
-  });
-
-  // Add a sticky annotation that stays while you perform actions.
-  // Overlays are pointer-events: none, so they won't block clicks.
-  const annotation = await page.screencast.showOverlay(`
-    <div style="position: absolute; top: 8px; right: 8px;
-      padding: 6px 12px; background: rgba(0,0,0,0.7);
-      border-radius: 8px; font-size: 13px; color: white;">
-      ✓ Item added successfully
+  const cast = page.screencast
+  const label = await cast.showOverlay(`
+    <div style="position:absolute;left:16px;bottom:16px;background:#111;color:white;padding:8px">
+      第一步：填写标题
     </div>
-  `);
-
-  // Perform more actions while the annotation is visible
-  await page.getByRole('textbox', { name: 'What needs to be done?' }).pressSequentially('Buy groceries', { delay: 60 });
-  await page.getByRole('textbox', { name: 'What needs to be done?' }).press('Enter');
-  await page.waitForTimeout(1500);
-
-  // Remove the annotation when done
-  await annotation.dispose();
-
-  // You can also highlight relevant locators and provide contextual annotations.
-  const bounds = await page.getByText('Walk the dog').boundingBox();
-  await page.screencast.showOverlay(`
-    <div style="position: absolute;
-      top: ${bounds.y}px;
-      left: ${bounds.x}px;
-      width: ${bounds.width}px;
-      height: ${bounds.height}px;
-      border: 1px solid red;">
-    </div>
-    <div style="position: absolute;
-      top: ${bounds.y + bounds.height + 5}px;
-      left: ${bounds.x + bounds.width / 2}px;
-      transform: translateX(-50%);
-      padding: 6px;
-      background: #808080;
-      border-radius: 10px;
-      font-size: 14px;
-      color: white;">Check it out, it is right above this text
-    </div>
-  `, { duration: 2000 });
-
-  await page.screencast.stop();
+  `)
+  try {
+    await cast.showActions({
+      cursor: 'pointer',
+      duration: 600,
+      position: 'top-right',
+      style: {
+        highlight: 'outline: 2px solid #2563eb',
+        point: 'width: 12px; height: 12px; background: red; border-radius: 50%',
+        title: 'font-size: 16px',
+      },
+    })
+    const title = page.getByRole('textbox', { name: 'Title' })
+    await title.click()
+    await title.pressSequentially('test-note', { delay: 60 })
+  }
+  finally {
+    await cast.hideActions()
+    await label.dispose()
+  }
 }
 ```
 
-Embrace creativity, overlays are powerful.
+- `showActions()` / `hideActions()` 控制后续动作标注。点击标记默认没有尺寸，需自行设置大小
+- `hideOverlays()` / `showOverlays()` 临时隐藏和恢复全部叠层。只移除一个标注用它返回的 `dispose()`
+- 只显示一段时间可给 `showOverlay` 传第二个参数 `{ duration: 1500 }`。要让标注贴着元素，先读 `locator.boundingBox()`，元素不可见时可能返回 `null`；滚动或布局变化后重新测量
 
-### Overlay API Summary
+## 格式与依赖
 
-| Method | Use Case |
-|--------|----------|
-| `page.screencast.showChapter(title, { description?, duration?, styleSheet? })` | Full-screen chapter card with blurred backdrop — ideal for section transitions |
-| `page.screencast.showOverlay(html, { duration? })` | Custom HTML overlay — use for callouts, labels, highlights |
-| `disposable.dispose()` | Remove a sticky overlay added without duration |
-| `page.screencast.hideOverlays()` / `page.screencast.showOverlays()` | Temporarily hide/show all overlays |
+[CLI 0.1.26](https://github.com/microsoft/playwright-cli/releases/tag/v0.1.26) 的默认格式取决于会话类型：
 
-## Tracing vs Video
+| 会话 | 省略文件名时 | 如何选择 |
+| --- | --- | --- |
+| Chromium，非扩展接入 | MP4 / AV1 | 使用浏览器内置编码器，无需 FFmpeg；传 `demo.webm` 可改用 WebM / VP9 |
+| Firefox、WebKit | WebM / VP9 | 用 `demo.webm`，不支持 Chromium 的 MP4 录制路径 |
+| Playwright 扩展接入 | WebM / VP9 | 即使宿主是 Chrome 或 Edge，也不要套用普通 Chromium 的默认值 |
 
-| Feature | Video | Tracing |
-|---------|-------|---------|
-| Output | WebM file | Trace file (viewable in Trace Viewer) |
-| Shows | Visual recording | DOM snapshots, network, console, actions |
-| Use case | Demos, documentation | Debugging, analysis |
-| Size | Larger | Smaller |
-
-## Limitations
-
-- Recording adds slight overhead to automation
-- Large recordings can consume significant disk space
+WebM 录制报缺少 FFmpeg 时，按报错路径检查 Playwright 缓存。系统 `ffmpeg` 或旧版缓存不能替代匹配版本。确认允许安装后执行 `playwright-cli install-browser ffmpeg`，或在非扩展 Chromium 会话中直接录 MP4

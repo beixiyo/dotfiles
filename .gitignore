@@ -275,9 +275,10 @@
 !/.agents/skills/**
 # 排除
 .agents/skills/lark-*
-.agents/skills/answer-with-html/
 .agents/skills/nvim-frame/
 .agents/skills/modern-web-guidance/
+.agents/skills/sentry-cli/
+
 
 # ── ccstatusline ──
 !.config/ccstatusline/

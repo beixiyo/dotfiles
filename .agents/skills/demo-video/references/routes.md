@@ -20,7 +20,8 @@
 
 ## C. 录制真实 Web 操作
 
-Web 可用 Playwright 场景脚本驱动真实应用，`record.ts --scenario` 边跑边录
+- 直接录制当前会话：用 [Playwright CLI 录屏](../../playwright-cli/references/video-recording.md)。`video-start --cursor` 可显示模拟指针，但会放慢操作；`video-chapter` 显示章节卡，`showOverlay()` 可叠加短字幕
+- 需要裁剪到元素、导出 GIF 或为后期推镜保留高分辨率素材：用 `record.ts --scenario` 边跑边录
 
 场景脚本：
 
@@ -36,7 +37,7 @@ export default async function ({ page }) {
 节奏技巧：
 - 用 `pressSequentially(text, { delay })` 而不是 `fill`；每个动作后停 300–600ms
 - `scrollIntoViewIfNeeded` 是瞬移；要平滑滚动用 `page.evaluate(() => el.scrollIntoView({ behavior: 'smooth', block: 'center' }))` 后等待
-- 真实光标不会出现在 screencast 里：需要可见光标时，注入一个跟随 `mousemove` 的绝对定位光标元素，`page.mouse.move(x, y, { steps: 20 })` 产生平滑轨迹
+- `record.ts` 的 CDP 截帧不包含系统光标。用这条路线且需要可见光标时，注入一个跟随 `mousemove` 的绝对定位光标元素，`page.mouse.move(x, y, { steps: 20 })` 产生平滑轨迹
 - 登录态、种子数据在场景前准备好，录制只包含要展示的动作
 - 数据要稳定：固定时间（`page.clock.setFixedTime`）、mock 随机内容，保证每次复录一致
 
