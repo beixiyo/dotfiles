@@ -43,8 +43,9 @@
       "src": "https://github.com/hughfenghen/fenghen-im-select.nvim"
     },
     "fff": {
-      "rev": "8a29cfd0eed8f3e5650d49948f32a8484ad12978",
-      "src": "https://github.com/dmtrKovalenko/fff"
+      "rev": "f0586979b5c7d06408bc30ee1fa91127fe9cf09c",
+      "src": "https://github.com/dmtrKovalenko/fff",
+      "version": "'v0.12.0'"
     },
     "flash.nvim": {
       "rev": "5f0f270fdc7c5b0c21d903ee85b9cb06f2ac636a",

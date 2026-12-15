@@ -1,10 +1,6 @@
 -- fff — Rust 编写的极速文件/内容搜索（Smith-Waterman + 内存索引 + 后台 watcher）
 -- grep 模式原生按文件分组：文件名组头 + treesitter 语法着色 + 匹配高亮（p200 压语法 p120）
 -- 匹配色使用 fff 默认的 IncSearch，由主题定义
--- <leader>ff / <leader>sg / <leader>sw 归属本插件；telescope 侧同键位实现已摘除（见 telescope/init.lua 注释，可回退）
--- 辅助模块：query.lua（query 分词 / 路径→glob）、filter_input.lua（<M-p> 筛选弹窗）、scope.lua（按路径限定搜索）、
---          grep_renderer.lua（grep 列表裁掉前导缩进）
--- 迁移状态与后续计划见同目录 MIGRATION.md
 
 -- FffConfig 是 conf.get() 合并默认值后的完整配置；setup 只把用户表存进 vim.g.fff，
 -- 再由 tbl_deep_extend 与默认值合并，因此任意子集都合法
@@ -25,6 +21,7 @@
 return {
   desc = 'Rust 极速文件搜索 + 分组 grep',
   url = 'https://github.com/dmtrKovalenko/fff',
+  tag = 'v0.12.0',
   main = 'fff',
   dev = false,
   dependencies = { 'beixiyo/vv-icons.nvim', 'beixiyo/vv-utils.nvim' },
@@ -33,7 +30,7 @@ return {
   ---@type UserFffConfig
   opts = {
     prompt = '  ',
-    title = 'FFF Files',
+    title = 'Files',
     lazy_sync = true,           -- 延迟索引到首次打开 picker（避免 UIEnter 提前初始化 conf）
     prompt_vim_mode = true,     -- 输入框支持 N 模式（对齐 telescope）
     layout = {
@@ -69,16 +66,8 @@ return {
     -- fff 配置里 mappings 与 keymaps 平级（顶层字段，仅作用于输入框）
     opts.mappings = { i = { ['<M-p>'] = require('plugins.specs.tools.fff.filter_input').open } }
 
+    opts.hl = require('plugins.specs.tools.fff.ui').setup()
     require('fff').setup(opts)
-
-    -- 输入框 N 模式补 q → close：fff 只给 list/preview 硬编码了 q，input buffer 没绑
-    vim.api.nvim_create_autocmd('FileType', {
-      pattern = 'fff_input',
-      callback = function(args)
-        vim.keymap.set('n', 'q', function() require('fff.picker_ui').close() end,
-          { buffer = args.buf, silent = true, noremap = true, desc = 'Close picker' })
-      end,
-    })
 
     -- preview 启用 treesitter：fff 只给 preview 设 filetype，高亮依赖 FileType 回调；
     -- code/treesitter.lua 跳过 buftype≠'' 的 buffer，而 preview 是 nofile scratch buffer，
@@ -104,7 +93,7 @@ return {
     local map = vim.keymap.set
     map('n', '<leader>ff', function() require('fff').find_files() end, { desc = icons.find_file .. ' Find files' })
     -- grep 入口统一带自定义 renderer（列表裁掉匹配行前导缩进，见 grep_renderer.lua）
-    local grep_opts = { renderer = require('plugins.specs.tools.fff.grep_renderer') }
+    local grep_opts = { title = 'Search', renderer = require('plugins.specs.tools.fff.grep_renderer') }
     map('n', '<leader>sg', function() require('fff').live_grep(grep_opts) end, { desc = icons.find_text .. ' Find text' })
     -- 选区/光标词搜索：fff 原生 live_grep_under_cursor 自带 n（cword）/ x（选区，getregion 无寄存器副作用）两种模式
     map({ 'n', 'x' }, '<leader>sw', function() require('fff').live_grep_under_cursor(grep_opts) end, { desc = icons.words .. ' Find word' })

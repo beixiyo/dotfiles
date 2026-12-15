@@ -142,7 +142,7 @@ end
 --- 把一组绝对路径翻译成单个 fff glob token，每个路径展开为 `{a,a/**}`（本体与后代，相对 root 锚定）
 --- 与 fff 自身的字面路径范围写法一致：含 `/` 的 pattern 以索引根锚定，brace 让 grep 模式识别为 glob，
 --- 文件与目录同一种写法。不用 `./a`：fff 换用 zlob 1.8 后带 `./` 前缀的 glob 不再匹配任何路径
---- 返回 nil 表示无法安全表达（在 root 之外、含空白或 glob 元字符），调用方应回退到 cwd 方案
+--- 返回 nil 表示无法安全表达（在 root 之外、含空白或 glob 元字符），调用方应停止搜索，避免扩大范围
 ---@param paths string[]
 ---@param root string 当前索引根（fff 每次 open 会切到 nvim cwd）
 ---@return string|nil
