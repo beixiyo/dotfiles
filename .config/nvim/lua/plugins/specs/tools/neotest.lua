@@ -119,6 +119,13 @@ return {
   config = function()
     local icons = require('vv-icons')
     local neotest = require('neotest')
+    local golang = require('neotest-golang')({})
+
+    -- 预览其他语言的测试文件也会探测 Go 项目，避免从工作目录同步向下遍历
+    golang.root = function(dir)
+      if vim.fn.executable('go') == 0 then return end
+      return vim.fs.root(dir, { 'go.work', 'go.mod' })
+    end
 
     neotest.setup({
       adapters = {
@@ -130,7 +137,7 @@ return {
             return root and (root .. '/node_modules/.bin/jest') or 'jest'
           end,
         }),
-        require('neotest-golang')({}),
+        golang,
       },
       consumers = { file_discovery = discovery_consumer },
       icons = { test = icons.test },
