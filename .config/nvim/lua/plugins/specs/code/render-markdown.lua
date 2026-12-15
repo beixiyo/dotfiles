@@ -27,8 +27,13 @@ return {
       lsp = { enabled = false },
       blink = { enabled = true },
     },
+    latex = {
+      position = 'replace',
+      converter = 'latex2text',
+    },
     heading = {
       position = 'inline',
+      show_underline = true,
       backgrounds = {}, -- 不要标题底色（否则回落到插件默认的 Diff* 彩色底）
       icons = { '󰬺 ', '󰬻 ', '󰬼 ', '󰬽 ', '󰬾 ', '󰬿 ' },
     },
@@ -38,8 +43,18 @@ return {
     },
     pipe_table = {
       cell = 'trimmed',
-      padding = 0,
+      padding = 1,
       min_width = 0,
+      grid = true,
+      border_enabled = false,
+      -- 行间分隔沿用中间一组边框字符，竖线用等宽空格占位，保持换行时列对齐
+      border = {
+        '┌', '┬', '┐',
+        '─', '─', '─',
+        '└', '┴', '┘',
+        ' ', '─',
+      },
+      alignment_indicator = '─',
     },
 
     -- 有序列表：直接显示原始序号，不在渲染期按 treesitter 位置重算
