@@ -1,5 +1,5 @@
 #!/bin/sh
-# 把 stdin 投递到当前 tmux window 里第一个不是 nvim 的 pane
+# 仅另一格时直接投递；多格时只投递到同窗所有前台 AI CLI
 # 从 nvd 拉起的 Neovide 调用时，优先投递回启动它的那个 tmux window
 #
 # 「哪个 pane 是 nvim」的判定在 lib/nvim-detect.sh。只读真实前台进程，避免
@@ -19,20 +19,63 @@ if [ -n "$target_window" ]; then
 fi
 
 panes=$(tmux list-panes -t "${target_window:-$current}" \
-  -F '#{pane_id}|#{pane_pid}|#{pane_current_command}')
+  -F '#{pane_id}|#{pane_pid}|#{pane_current_command}|#{pane_tty}|#{pane_dead}')
 
-# here-doc 喂给 while，不走管道，避免子壳吞掉 target
-target=""
-while IFS='|' read -r id pid cmd; do
-  [ "$id" = "$current" ] && continue
-  pane_runs_nvim "$pid" "$cmd" && continue
-  target=$id
-  break
+is_ai() {
+  case ${1##*/} in
+    pi|codex|claude|grok|opencode|agy|gemini|aider|copilot|cursor-agent) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Node/Bun 启动的 CLI 有时只显示运行时名称。只看前台进程组的入口，
+# 不在任意参数或窗口标题中搜索，避免把文件名、提示词当成命令
+pane_runs_ai() {
+  is_ai "$1" && return 0
+  while read -r ai_state ai_group ai_front ai_exe ai_entry ai_rest; do
+    [ "$ai_group" = "$ai_front" ] || continue
+    case $ai_state in *[TXZ]*) continue ;; esac
+    is_ai "$ai_exe" && return 0
+    case ${ai_exe##*/} in
+      node|bun|deno) is_ai "${ai_entry%.js}" && return 0 ;;
+    esac
+  done <<EOF
+$(ps -ww -t "${2#/dev/}" -o state=,pgid=,tpgid=,args= 2>/dev/null || true)
+EOF
+  return 1
+}
+
+# 按实际分屏数判断，不能把「多格中只有一个 shell」当成双分屏
+ai_count=0
+while IFS='|' read -r ai_id ai_pid ai_cmd ai_tty ai_dead; do
+  [ "$ai_id" = "$current" ] || ai_count=$((ai_count + 1))
 done <<EOF
 $panes
 EOF
 
-[ -z "$target" ] && exit 1
+set --
+while IFS='|' read -r ai_id ai_pid ai_cmd ai_tty ai_dead; do
+  [ "$ai_id" != "$current" ] && [ "$ai_dead" = 0 ] || continue
+  if [ "$ai_count" -eq 1 ]; then
+    pane_runs_nvim "$ai_pid" "$ai_cmd" && continue
+  else
+    is_nvim_name "$ai_cmd" && continue
+    pane_runs_ai "$ai_cmd" "$ai_tty" || continue
+  fi
+  set -- "$@" "$ai_id"
+done <<EOF
+$panes
+EOF
 
-tmux load-buffer -
-tmux paste-buffer -t "$target" -p
+if [ "$#" -eq 0 ]; then
+  [ "$ai_count" -gt 1 ] && exit 2
+  exit 1
+fi
+ai_buffer="nvim-send-$$"
+tmux load-buffer -b "$ai_buffer" -
+trap 'tmux delete-buffer -b "$ai_buffer"' EXIT
+ai_result=0
+for ai_target do
+  tmux paste-buffer -b "$ai_buffer" -t "$ai_target" -p || ai_result=1
+done
+exit "$ai_result"

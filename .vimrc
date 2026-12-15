@@ -833,7 +833,9 @@ function! s:SendPathToPane(line1, line2) abort
   endif
 
   call system(shellescape(l:script), ' ' . l:text . ' ')
-  if v:shell_error
+  if v:shell_error == 2
+    call s:Warn('No foreground AI CLI found in this tmux window; nothing sent')
+  elseif v:shell_error
     call s:Warn('No target tmux pane found')
   endif
 endfunction

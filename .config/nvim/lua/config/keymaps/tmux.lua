@@ -91,7 +91,9 @@ local function send_path_to_pane(is_visual)
     end
 
     vim.fn.system(cmd, ' ' .. text .. ' ')
-    if vim.v.shell_error ~= 0 then
+    if in_tmux and vim.v.shell_error == 2 then
+      vim.notify('No foreground AI CLI found in this tmux window; nothing sent', vim.log.levels.WARN)
+    elseif vim.v.shell_error ~= 0 then
       vim.notify(warn_msg, vim.log.levels.WARN)
     end
   end
