@@ -1,7 +1,7 @@
-import { REASONS } from './reasons.ts'
-import { expandHome, isDangerousRmTarget, SENSITIVE } from './paths.ts'
-import { cmdExec, exposeShellCommandBodies, segmentOf, SHELL_PATH, SHELLS, splitShellWords, stripQuoted } from './shell.ts'
 import { GIT_WRITE_PATTERNS } from './git.ts'
+import { DELETE_COMMANDS, expandHome, hasDangerousDeleteTarget, SENSITIVE } from './paths.ts'
+import { REASONS } from './reasons.ts'
+import { cmdExec, exposeShellCommandBodies, segmentOf, SHELL_PATH, SHELLS, stripQuoted } from './shell.ts'
 import type { Ctx, Hit, HitLevel } from './types.ts'
 
 /**
@@ -35,13 +35,26 @@ const DENY_PATTERNS: Array<{ re: RegExp; reason: string; raw?: boolean }> = [
     reason: REASONS.evalSubst,
     raw: true,
   },
+  // PowerShell 内置/自动只读变量赋值（大小写不敏感）：
+  // 如 $home = "xxx"; Remove-Item $home，赋值失败仍指向真实家目录导致误删
+  {
+    re: /(?:^|[;|&`(\n])\s*\$(?:home|pwd|pid|host|profile|pshome|null|true|false|args|input|env)\s*=/gi,
+    reason: REASONS.reservedVarAssign,
+  },
+  // Unix Shell 独立语句或 export 覆写内置变量（含 Zsh 小写 path 镜像 $PATH）；
+  // 末尾锚定分隔符/行尾，放行单命令前缀（如 HOME=/tmp/test bun test）
+  {
+    re: /(?:^|[;|&`(\n])\s*(?:export\s+)?(?:HOME|PWD|UID|EUID|PPID|path)=(?:"[^"]*"|'[^']*'|[^\s"';|&`)\n]+)\s*(?=$|[;|&`)\n])/g,
+    reason: REASONS.reservedVarAssign,
+  },
 ]
+
+const DELETE_CMD = new RegExp(cmdExec(...DELETE_COMMANDS).source, 'gi')
 
 // systemctl 写操作：子命令不在只读白名单内即视为写
 //   (?:-\S+\s+)* 先吃掉全局选项（--user/--system/--no-pager 等），子命令未必紧跟 systemctl
 //   末尾 [^-\s]\S* 要求子命令不以 - 开头：否则回溯会把 --user 当子命令匹配，绕过白名单
-const SYSTEMCTL_WRITE =
-  /\bsystemctl\s+(?:-\S+\s+)*(?!(?:status|show|list-\S*|is-active|is-enabled|is-failed|cat|help)\b)[^-\s]\S*/g
+const SYSTEMCTL_WRITE = /\bsystemctl\s+(?:-\S+\s+)*(?!(?:status|show|list-\S*|is-active|is-enabled|is-failed|cat|help)\b)[^-\s]\S*/g
 
 // 打印环境变量（可能含密钥）：只拦「会输出全量 env」的形态
 //   放行无害用法：env VAR=x cmd（设环境跑命令）、export FOO=bar（赋值）、set -e/-o（shell 控制）
@@ -61,31 +74,17 @@ export const collectHitsRegex = (ctx: Ctx): Hit[] => {
 
   const collect = (level: HitLevel, re: RegExp, reason: string, target: string, codexAllow = false): void => {
     for (const m of target.matchAll(re)) {
-      hits.push({ level, reason, segment: segmentOf(m, target, cmd), index: m.index ?? 0, codexAllow })
+      hits.push({ level, reason, segment: segmentOf(m, target, cmd).slice(0, 80), index: m.index ?? 0, codexAllow })
     }
-  }
-
-  // 取某个 rm 命中起点到下一个 shell 分隔符之间的参数区（用原始 cmd，含引号内，避免漏判引号目标），
-  // 跳过命令名 / flag / 赋值前缀后，任一目标 token 命中危险判定即视为危险 rm
-  const isDangerousRm = (start: number): boolean => {
-    const rel = cmd.slice(start).search(/[;\n]|&&|\|\||\|/)
-    const end = rel === -1 ? cmd.length : start + rel
-    return splitShellWords(cmd.slice(start, end)).some(
-      tok => !tok.startsWith('-')
-        && !/^(?:rm|rmdir|sudo)$/.test(tok)
-        && !tok.includes('=')
-        && isDangerousRmTarget(tok, cwd),
-    )
   }
 
   for (const { re, reason, raw } of DENY_PATTERNS) collect('deny', re, reason, raw ? cmd : scan)
 
-  // rm/rmdir：普通目标两端都静默放行；只有危险目标才进入决策（Claude ask、Codex deny）
-  for (const m of scan.matchAll(cmdExec('rm', 'rmdir'))) {
-    const lead = m[0].match(/^[;|&`(\s\n]*/)?.[0].length ?? 0
-    const start = (m.index ?? 0) + lead
-    if (isDangerousRm(start)) {
-      hits.push({ level: 'ask', reason: REASONS.rm, segment: segmentOf(m, scan, cmd), index: m.index ?? 0 })
+  // 只截断展示用的片段，危险目标可能在长命令的末尾
+  for (const m of scan.matchAll(DELETE_CMD)) {
+    const segment = segmentOf(m, scan, cmd)
+    if (hasDangerousDeleteTarget(segment, cwd)) {
+      hits.push({ level: 'ask', reason: REASONS.rm, segment: segment.slice(0, 80), index: m.index ?? 0 })
     }
   }
 

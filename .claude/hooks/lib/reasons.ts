@@ -16,6 +16,7 @@ export const REASONS = {
   gitWriteOpt: 'git 带选项写操作',
   systemctl: 'systemctl 写操作',
   rm: '危险文件删除（根 / 家目录 / 系统目录 / .git）',
+  reservedVarAssign: '覆盖 Shell 内置/自动变量（可能误操作家目录或系统路径）',
   envDump: '打印环境变量',
   exportDump: '打印导出变量',
   setDump: '打印全部 shell 变量',
