@@ -70,7 +70,7 @@ function! s:Labels(bufs) abort
   return l:labels
 endfunction
 
-" 'tabline' 以 %! 求值，每次重绘自动刷新，无需 autocmd 维护状态
+" 'tabline' 以 %! 求值，渲染时直接读取当前 listed buffer
 function! s:Render() abort
   let l:bufs = s:Buffers()
   let l:labels = s:Labels(l:bufs)
@@ -144,10 +144,24 @@ function! s:Release() abort
   return getmousepos().screenrow == 1 ? printf("\<Cmd>buffer %d\<CR>", l:buf) : ''
 endfunction
 
+" 增删隐藏 buffer 不一定触发 tabline 重绘；BufDelete 又早于移出列表，等本轮结束再统一刷新
+let s:refresh_timer = -1
+function! s:RefreshTabline(timer) abort
+  let s:refresh_timer = -1
+  redrawtabline
+endfunction
+
+function! s:QueueRefresh() abort
+  if s:refresh_timer == -1
+    let s:refresh_timer = timer_start(0, function('s:RefreshTabline'))
+  endif
+endfunction
+
 call s:SetupHighlights()
 augroup VimBufferline
   autocmd!
   autocmd ColorScheme * call s:SetupHighlights()
+  autocmd BufAdd,BufDelete * call s:QueueRefresh()
 augroup END
 
 set showtabline=2

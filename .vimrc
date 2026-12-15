@@ -22,7 +22,7 @@
 "   → 基本显示 → 状态栏 → 缩进 → 文档注释 → 屏幕行导航与编辑 → 搜索跳转与高亮
 "   → 文件查找 ff → 文本搜索 sg / sw → 缓冲区与最近文件 fb / fr → 剪贴板 → Yank 闪烁
 "   → 光标位置恢复 → 提权保存 → 文件持久化与自动重读 → 保存前处理 → 窗口尺寸与文件类型
-"   → 路径复制 fy → tmux 路径发送 ts → 终端切换 tt → 缓冲区关闭 bd / bD / bo → MiniExplorer
+"   → 路径复制 fy → tmux 路径发送 ts → 终端切换 tt → 缓冲区关闭 bd / bD / bh / bl / bo / ba → MiniExplorer
 " 定位：搜索块标题或快捷键；在 Vim 中输入 /^" === 可逐个跳转一级块
 "
 " ================= 基础与编码 =================
@@ -882,10 +882,11 @@ nnoremap <silent> <Leader>tt <Cmd>call <SID>ToggleTerm()<CR>
 tnoremap <silent> <Leader>tt <Cmd>call <SID>ToggleTerm()<CR>
 
 
-" ================= 缓冲区关闭（<Leader>bd / bD / bo） =================
+" ================= 缓冲区关闭（<Leader>bd / bD / bh / bl / bo / ba） =================
 " 警告提示复用路径复制块的 Warn
 " 关闭缓冲区但保留窗口布局：显示它的窗口先切到其他 listed buffer（没有则新建空 buffer）
 function! s:BufDelete(force) abort
+  if &filetype ==# 'mini-explorer' | return | endif
   let l:buf = bufnr('%')
 
   if !a:force && getbufvar(l:buf, '&modified')
@@ -914,24 +915,43 @@ function! s:BufDelete(force) abort
   endif
 endfunction
 
-" 关闭其他 listed buffer；有未保存修改的跳过并提示
-function! s:BufDeleteOthers() abort
+" 按 :ls 顺序批量关闭；跳过未保存的修改和终端
+function! s:BufDeleteGroup(group) abort
+  if &filetype ==# 'mini-explorer' | return | endif
+  let l:current = bufnr('%')
   let l:skipped = 0
-  for l:buf in filter(range(1, bufnr('$')), 'buflisted(v:val) && v:val != bufnr("%")')
-    if getbufvar(l:buf, '&modified')
+  for l:buf in map(getbufinfo({'buflisted': 1}), 'v:val.bufnr')
+    if l:buf == l:current
+          \ || (a:group ==# 'left' && l:buf > l:current)
+          \ || (a:group ==# 'right' && l:buf < l:current)
+          \ || !buflisted(l:buf)
+      continue
+    endif
+    if getbufvar(l:buf, '&modified') || getbufvar(l:buf, '&buftype') ==# 'terminal'
       let l:skipped += 1
     else
       execute 'bdelete ' . l:buf
     endif
   endfor
+  " 最后处理当前文件，先切换到保留的文件或空白 buffer，避免 :bdelete 只留下树窗
+  if a:group ==# 'all' && bufnr('%') == l:current && buflisted(l:current)
+    if &modified || &buftype ==# 'terminal'
+      let l:skipped += 1
+    else
+      call s:BufDelete(0)
+    endif
+  endif
   if l:skipped
-    call s:Warn(printf('Skipped %d modified buffer(s)', l:skipped))
+    call s:Warn(printf('Skipped %d modified or terminal buffer(s)', l:skipped))
   endif
 endfunction
 
 nnoremap <silent> <Leader>bd <Cmd>call <SID>BufDelete(0)<CR>
 nnoremap <silent> <Leader>bD <Cmd>call <SID>BufDelete(1)<CR>
-nnoremap <silent> <Leader>bo <Cmd>call <SID>BufDeleteOthers()<CR>
+nnoremap <silent> <Leader>bh <Cmd>call <SID>BufDeleteGroup('left')<CR>
+nnoremap <silent> <Leader>bl <Cmd>call <SID>BufDeleteGroup('right')<CR>
+nnoremap <silent> <Leader>bo <Cmd>call <SID>BufDeleteGroup('others')<CR>
+nnoremap <silent> <Leader>ba <Cmd>call <SID>BufDeleteGroup('all')<CR>
 
 
 " ================= MiniExplorer（<Leader>e，纯 Vimscript 文件树） =================
@@ -1319,6 +1339,7 @@ endfunction
 
 " 窗口级设置：每次打开新的侧栏窗口都要执行
 function! s:MESetupWindow() abort
+  setlocal statusline=%=
   setlocal nowrap
   setlocal winfixwidth
   setlocal nonumber
@@ -1366,7 +1387,7 @@ function! s:MEClose() abort
   if winnr('$') == 1
     " 最后一个窗口不能 :close（E444），换成空 buffer 并恢复普通窗口选项
     enew
-    setlocal wrap< nowinfixwidth number< relativenumber< signcolumn< foldcolumn<
+    setlocal statusline< wrap< nowinfixwidth number< relativenumber< signcolumn< foldcolumn<
   else
     close
   endif
