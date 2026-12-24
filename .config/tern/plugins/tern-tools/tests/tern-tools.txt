@@ -1,0 +1,13 @@
+# tern-tools 场景冒烟测试：浮窗终端开关保活与 Neovim scrollback 查看
+
+ready
+run "echo TERN_TOOLS_TEST_LINE"
+
+# 1. 浮窗终端：弹出 → 收起保活 → 再次弹出 → 收起
+plugins run plugin.tern-tools.popup_toggle
+plugins run plugin.tern-tools.popup_toggle
+plugins run plugin.tern-tools.popup_toggle
+plugins run plugin.tern-tools.popup_toggle
+
+# 2. Neovim scrollback 视图启动不报错
+plugins run plugin.tern-tools.scrollback_nvim

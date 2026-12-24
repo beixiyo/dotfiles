@@ -1,0 +1,91 @@
+{
+  "theme_dark": "catppuccin",
+  "copy_on_select": true,
+  "cursor": {
+    "smooth_blink": true,
+    "trail": "comet",
+    "pulse": "sonic_boom"
+  },
+  "link_target": "Browser",
+  "github_links": false,
+  "confirm_close": "never",
+  "layout": "Studio",
+  "font_family": "Maple Mono NF",
+  "font_thicken": true,
+  "padding_x": 0,
+  "padding_y": 0,
+  "ui_font": "Maple Mono NF",
+  "code_font": "Maple Mono NF",
+  "unfocused_dim": 0,
+  "pane_opacity": 60,
+  "blur": 24,
+  "pane_gap": 0,
+  "lenses_disabled": [
+    "files.ls"
+  ],
+  "surface_tab_width": 2,
+  "scrollback_lines": 100000,
+  "prompt_style": "catppuccin",
+  "prompt_parts": {
+    "palette": "pastel",
+    "layout": {
+      "left": [
+        "vi_mode",
+        "os_icon",
+        "context",
+        "dir",
+        "vcs"
+      ],
+      "right": [
+        "ram",
+        "load",
+        "wifi",
+        "time",
+        "command_execution_time"
+      ]
+    }
+  },
+  "auto_update": false,
+  "crash_reports": false,
+  "snap_text": true,
+  "renderer": "gpu",
+  "files": {
+    "git_blame_gutter": true
+  },
+  "lsp": {
+    "enabled": false
+  },
+  "agents": {
+    "auto_acp": true,
+    "notify_turn_finished": true
+  },
+  "keybinds": {
+    "ctrl+1": "goto_tab:1",
+    "ctrl+2": "goto_tab:2",
+    "ctrl+3": "goto_tab:3",
+    "ctrl+4": "goto_tab:4",
+    "ctrl+5": "goto_tab:5",
+    "ctrl+6": "goto_tab:6",
+    "ctrl+7": "goto_tab:7",
+    "ctrl+8": "goto_tab:8",
+    "ctrl+9": "goto_tab:9",
+    "ctrl+`": "plugin.tern-tools.popup_toggle",
+    "ctrl+alt+-": "split_down",
+    "ctrl+alt+\\": "split_right",
+    "ctrl+alt+b": "zoom",
+    "ctrl+alt+down": "plugin.vv-splits.resize_down",
+    "ctrl+alt+h": "plugin.vv-splits.nav_left",
+    "ctrl+alt+j": "plugin.vv-splits.nav_down",
+    "ctrl+alt+k": "plugin.vv-splits.nav_up",
+    "ctrl+alt+l": "plugin.vv-splits.nav_right",
+    "ctrl+alt+left": "plugin.vv-splits.resize_left",
+    "ctrl+alt+right": "plugin.vv-splits.resize_right",
+    "ctrl+alt+up": "plugin.vv-splits.resize_up",
+    "ctrl+alt+w": "close_pane",
+    "ctrl+q>v": "plugin.tern-tools.scrollback_nvim",
+    "ctrl+tab": "show_previous_tab"
+  },
+  "keymap": "kitty",
+  "option_as_alt": "both",
+  "pane_headers": "Never"
+}

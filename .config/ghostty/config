@@ -1,0 +1,30 @@
+# Win (https://github.com/amanthanvi/noctty): %LOCALAPPDATA%\noctty\config.ghostty
+
+
+# ──── 外观（主题、光标、字体、透明度）────
+config-file = modules/appearance.config
+
+# ──── 窗口与通用交互（尺寸、粘贴、鼠标、Shell 集成）────
+config-file = modules/window.config
+
+# ──── 基础快捷键（字体缩放 / CSI-u 注入 / 复制粘贴）────
+config-file = modules/keys-common.config
+
+# ──── 平台专属隔离（在 keys-common 后加载，避免 keybind = clear 清掉平台专属快捷键）────
+config-file = modules/platform-unix.config
+# config-file = modules/platform-windows.config
+
+# ──── Shader ────
+config-file = modules/shaders.config
+
+
+# ╭─────────────────────────────────────────────────────╮
+# │       Window 管理模式（二选一，注释切换）           │
+# ╰─────────────────────────────────────────────────────╯
+# native：Ghostty 原生 tab + split（无 vv-splits 透传，详见 keys-native.config 注释）
+# tmux  ：tab / pane 全交给 tmux，由 tmux 条件 bind 无缝切换
+#
+# 默认 tmux 模式
+
+# config-file = modules/keys-native.config
+config-file = modules/keys-tmux.config

@@ -1,0 +1,7 @@
+schema = 1
+id = "tern-tools"
+name = "Tern Tools"
+version = "0.1.0"
+description = "Neovim scrollback copy-mode (Ctrl+q v) and persistent floating popup terminal (Ctrl+`)."
+host = "host.luau"
+window = "window.luau"
