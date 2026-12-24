@@ -1,0 +1,280 @@
+# 默认忽略所有
+*
+!.gitignore
+!.npmrc
+!README.md
+!README.zh-CN.md
+!/.gitconfig
+/.gitconfig.private
+!/.gitconfig.private.example
+
+# ── GitHub Actions ──
+!.github/
+!.github/**
+
+
+# 允许特定文件和目录
+!.local/
+!.local/bin
+!.local/bin/wl-paste
+!.local/bin/wl-copy
+!.local/bin/open-nvim
+!.local/bin/ai-sync
+!.local/bin/browser-open
+!.local/bin/editor
+!.local/bin/remote-session
+!.local/bin/http-server
+
+# !.config/ — 取消忽略 .config 目录本身
+!.config/
+# .config/* — 再忽略 .config 下的所有内容（避免其他配置泄露）
+.config/*
+
+!.config/ai-sync/
+!.config/ai-sync/ai-sync.config.js
+
+# ── Mise ──
+!.config/mise/
+!.config/mise/config.toml
+
+# 输入法配置（fcitx5 + Rime）
+!.config/environment.d/
+!.config/environment.d/fcitx.conf
+!.config/fcitx5
+!.config/fcitx5/config
+!.config/fcitx5/profile
+!.config/fcitx5/conf/
+!.config/fcitx5/conf/classicui.conf
+!.config/fcitx5/conf/keyboard.conf
+!.config/fcitx5/conf/pinyin.conf
+!.config/fcitx5/conf/rime.conf
+!.config/fcitx5/conf/punctuation.conf
+!.config/fcitx5/conf/chttrans.conf
+!.local/share/
+!.local/share/fcitx5/
+!.local/share/fcitx5/rime/
+!.local/share/fcitx5/rime/default.custom.yaml
+!.local/share/applications/
+!.local/share/applications/browser-open.desktop
+!.local/share/applications/mpv-media.desktop
+!.local/share/applications/mpv-image.desktop
+
+
+# ── Yazi ──
+# !.config/yazi/ — 只放行 yazi
+!.config/yazi/
+!.config/yazi/**
+
+# ── Zsh ──
+!.zshrc
+!.zshenv
+!.zsh/
+!.zsh/**
+
+# ── Neovim ──
+!.config/nvim/
+!.config/nvim/**
+# vendors/ 目录下除 tokyonight.nvim 和管理脚本外全部忽略
+.config/nvim/vendors/*
+!.config/nvim/vendors/AGENTS.md
+!.config/nvim/vendors/tokyonight.nvim/
+!.config/nvim/vendors/tokyonight.nvim/**
+!.config/nvim/vendors/clone-all.sh
+!.config/nvim/vendors/pull-all.sh
+!.config/nvim/vendors/check-clean.sh
+
+# ── Neovide ──
+!.config/neovide/
+!.config/neovide/config.toml
+
+# ── Kitty ──
+!.config/kitty/
+!.config/kitty/**
+
+# ── Tern
+!.config/tern/
+!.config/tern/settings.json
+!.config/tern/README.md
+!.config/tern/AGENTS.md
+!.config/tern/setup.sh
+!.config/tern/scripts/
+!.config/tern/scripts/**
+!.config/tern/plugins/
+!.config/tern/plugins/tern-tools/
+!.config/tern/plugins/tern-tools/**
+.config/tern/plugins/tern-tools/tern.d.luau
+
+# ── Ghostty ──
+!.config/ghostty/
+!.config/ghostty/**
+
+# ── Wezterm ──
+!.config/wezterm
+!.config/wezterm/**
+
+# ── tmux ──
+!.config/tmux/
+!.config/tmux/**
+.config/tmux/plugins
+.config/tmux/plugins/**
+
+# ── Karabiner ──
+!.config/karabiner/
+!.config/karabiner/karabiner.json
+
+# ── Hammerspoon（macOS 窗口/快捷键自动化）──
+!.hammerspoon/
+!.hammerspoon/init.lua
+
+# ── Starship ──
+!.config/starship.toml
+
+
+# -- Niri
+!.config/niri/
+!.config/niri/**
+
+# -- Noctalia（桌面 Shell）
+!.config/noctalia/
+!.config/noctalia/**
+
+# -- Fontconfig（CJK 回退等字体规则）
+!.config/fontconfig/
+!.config/fontconfig/fonts.conf
+
+# -- Mark Shot（截图标注 + 贴图）
+!.config/mark-shot/
+!.config/mark-shot/**
+
+# Noctalia 动态生成文件，不跟踪
+.config/niri/noctalia.kdl
+
+# -- 音乐播放器（只跟踪配置，不跟踪曲库、缓存、Cookie 和日志）--
+!.config/mpd/
+!.config/mpd/mpd.conf
+!.config/rmpc/
+!.config/rmpc/config.ron
+!.config/pigma/
+!.config/pigma/config.toml
+
+# -- systemd user units（Linux）--
+# 只放行手写的 drop-in；systemctl enable 生成的 *.wants/ 符号链接是本机状态，不跟踪
+!.config/systemd/
+!.config/systemd/user/
+!.config/systemd/user/plasma-xembedsniproxy.service.d/
+!.config/systemd/user/plasma-xembedsniproxy.service.d/10-resource-limits.conf
+!.config/systemd/user/dbus-broker.service.d/
+!.config/systemd/user/dbus-broker.service.d/override.conf
+!.config/systemd/user/mpd-mpris.service.d/
+!.config/systemd/user/mpd-mpris.service.d/mpd-socket.conf
+!.config/systemd/user/noctalia.service
+
+# -- dprint --
+!.config/dprint/
+!.config/dprint/dprint.json
+
+# -- GTK / 默认应用 --
+
+# GTK 3 主题设置（Firefox 等 GTK 应用外观）
+!.config/gtk-3.0/
+!.config/gtk-3.0/settings.ini
+!.config/gtk-3.0/gtk.css
+!.config/gtk-3.0/colors-fallback.css
+# GTK 4 主题设置
+!.config/gtk-4.0/
+!.config/gtk-4.0/settings.ini
+!.config/gtk-4.0/gtk.css
+!.config/gtk-4.0/colors-fallback.css
+# 默认应用关联
+!.config/mimeapps.list
+
+# ── ClaudeCode ──
+!.claude/
+!.claude/hooks
+!.claude/hooks/**
+!.claude/CLAUDE.md
+!.claude/settings.json
+!.claude/statusline.sh
+
+!.claude/agents/
+!.claude/agents/**
+
+# ── 共享 Skills ──
+!/.agents/
+!/.agents/skills/
+!/.agents/skills/**
+# 排除
+.agents/skills/lark-*
+.agents/skills/nvim-frame/
+.agents/skills/modern-web-guidance/
+.agents/skills/sentry-cli/
+
+
+# ── ccstatusline ──
+!.config/ccstatusline/
+!.config/ccstatusline/settings.json
+
+# -- OpenCode --
+!.config/opencode/
+!.config/opencode/opencode.jsonc
+!.config/opencode/plugins
+!.config/opencode/plugins/**
+
+# -- Codex --
+!.codex/
+.codex/**
+!.codex/hooks.json
+!.codex/config.toml
+!.codex/agents/
+!.codex/agents/**
+
+# ── Pi（仅本机专属配置；AGENTS.md/skills/prompts 由 ai-sync 派生，不进名单）──
+# settings.json 含 packages 声明，新机器 clone 后 pi 启动自动补装扩展包
+!.pi/
+.pi/**
+!.pi/agent/
+!.pi/agent/settings.json
+# 扩展的 LSP/tsc 类型依赖声明
+!.pi/agent/package.json
+# models.json 的 apiKey 用 "$ENV_VAR" / "!command" 引用，明文不要提交
+!.pi/agent/models.json
+!.pi/agent/keybindings.json
+# mcp.json 由 ai-sync 从 ~/.claude.json 派生（含 figma oauth.clientName），不跟踪；
+# mcp-auth.json（OAuth token）、mcp.log 同样被 .pi/** 忽略
+!.pi/agent/extensions/
+!.pi/agent/extensions/**
+.pi/agent/extensions/**/node_modules/
+# 自定义主题（JSON 纯配色，无敏感信息）
+!.pi/agent/themes/
+!.pi/agent/themes/**
+
+# -- one click config --
+!one-click-config/
+!one-click-config/**
+!one-click-config/lib/
+!one-click-config/lib/**
+
+# -- vim --
+!/.vimrc
+!.vim/
+!.vim/**
+# 排除 Vim 自动生成的缓存和历史文件
+.vim/.netrwhist
+.vim/view/
+.vim/undo/
+.vim/swap/
+.vim/backup/
+*.swp
+*.swo
+*~
+
+# ── Scripts ──
+!scripts/
+!scripts/**
+
+# -- others --
+!/AGENTS.md
+!/README.md
+!/.config/btop/
+!/.config/btop/btop.conf
+.config/niri/nvidia.kdl

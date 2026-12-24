@@ -1,0 +1,211 @@
+#!/bin/bash
+# open-nvim: 在运行中的 Neovim 实例里打开文件并跳转行列
+# 调用方：/open-nvim skill（agent）与 code-inspector-plugin（pathFormat: '{file}:{line}:{column}'）
+#
+# 用法：
+#   open-nvim <file>[:<line>[-<end>][:<col>]]                  # 单文件：:edit + 光标跳转（带范围时行选 start..end）
+#   open-nvim <f1>[:<l>[-<e>][:<c>]] <f2>[:<l>[-<e>][:<c>]] ... # 多文件：全部填入 quickfix 并打开面板，光标落在第一项
+#
+# 行号 1 起；列号 1 起、按 UTF-16 码元计（与浏览器 / babel loc 一致），ASCII 行等同字节列
+#
+# 实现要点：
+#   - 通过 --remote-expr + luaeval 把条目作为 Vim list 结构化传入，不走 --remote-send 的 typeahead，
+#     因此没有按键转义问题和 4KB 长度上限
+#   - quickfix 一次 setqflist 整体替换，避免逐条追加让监听方（vv-symbols）反复刷新
+
+# ── 解析参数为条目：FILES / LINES / COLS / END_LINES 四个平行数组 ──
+FILES=()
+LINES=()
+COLS=()
+END_LINES=()
+
+add_entry() {
+  local line="${2:-1}"
+  local col="${3:-1}"
+  local end_line="${4:-0}"
+  if (( end_line > 0 && end_line < line )); then
+    end_line="$line"
+  fi
+  FILES+=("$1")
+  LINES+=("$line")
+  COLS+=("$col")
+  END_LINES+=("$end_line")
+}
+
+for arg in "$@"; do
+  if [[ "$arg" =~ ^(.+):([0-9]+)-([0-9]+):([0-9]+)$ ]]; then
+    add_entry "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}" "${BASH_REMATCH[3]}"
+  elif [[ "$arg" =~ ^(.+):([0-9]+)-([0-9]+)$ ]]; then
+    add_entry "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" 1 "${BASH_REMATCH[3]}"
+  elif [[ "$arg" =~ ^(.+):([0-9]+):([0-9]+)$ ]]; then
+    add_entry "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" 0
+  elif [[ "$arg" =~ ^(.+):([0-9]+)$ ]]; then
+    add_entry "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" 1 0
+  else
+    add_entry "$arg" 1 1 0
+  fi
+done
+
+if (( ${#FILES[@]} == 0 )) || [ -z "${FILES[0]}" ]; then
+  echo "Usage: open-nvim <file>[:<line>[-<end>][:<col>]] [<file>[:<line>[-<end>][:<col>]] ...]"
+  exit 1
+fi
+
+# 绝对路径化：存在的文件走 realpath；不存在的文件按当前目录拼接，交给 nvim 新建 buffer
+for i in "${!FILES[@]}"; do
+  f="${FILES[$i]}"
+  if resolved=$(realpath "$f" 2>/dev/null); then
+    FILES[$i]="$resolved"
+  elif [[ "$f" != /* ]]; then
+    FILES[$i]="$PWD/$f"
+  fi
+done
+FILE="${FILES[0]}"
+
+# ── 构造 luaeval 表达式 ──
+# Vim 单引号字符串只需把 ' 写成 ''；替换串经变量传入，避免 bash 双引号内 \' 被当字面量
+vim_string() {
+  local q="'"
+  local s="$1"
+  printf "'%s'" "${s//$q/$q$q}"
+}
+
+ITEMS=""
+for i in "${!FILES[@]}"; do
+  ITEMS+="[$(vim_string "${FILES[$i]}"),${LINES[$i]},${COLS[$i]},${END_LINES[$i]}],"
+done
+
+# Lua 部分：_A 为 { {file, line, col, end_line}, ... }；单条 :edit + 光标（end_line > line 时行选 start..end），多条额外替换 quickfix 并 :copen
+# 列号按 UTF-16 换算为字节列；未加载的文件按需只读到目标行。整段压成一行，故不能使用 -- 注释
+read -r -d '' LUA <<'EOF'
+(function()
+  local entries = _A
+  local function line_text(file, lnum)
+    local buf = vim.fn.bufnr(file)
+    if buf > 0 and vim.api.nvim_buf_is_loaded(buf) then
+      return vim.api.nvim_buf_get_lines(buf, lnum - 1, lnum, false)[1] or ""
+    end
+    if vim.fn.filereadable(file) == 0 then return "" end
+    return vim.fn.readfile(file, "", lnum)[lnum] or ""
+  end
+  local function byte_col(file, lnum, col)
+    local text = line_text(file, lnum)
+    local ok, idx = pcall(vim.str_byteindex, text, "utf-16", math.max(col - 1, 0), false)
+    if not ok then idx = math.min(math.max(col - 1, 0), #text) end
+    return idx
+  end
+
+  local first = entries[1]
+  local mode = vim.api.nvim_get_mode().mode
+  local m1 = mode:sub(1, 1)
+  if m1 == "i" or m1 == "R" or mode == "t" then
+    vim.cmd.stopinsert()
+  elseif m1 == "v" or m1 == "V" or m1 == "\22" or m1 == "s" or m1 == "S" or m1 == "\19" then
+    vim.api.nvim_feedkeys(vim.keycode("<Esc>"), "nx", false)
+  end
+  vim.cmd("edit " .. vim.fn.fnameescape(first[1]))
+  local code_win = vim.api.nvim_get_current_win()
+  local last = vim.api.nvim_buf_line_count(0)
+  local lnum = math.min(math.max(first[2], 1), last)
+  local end_lnum = (first[4] and first[4] > 0) and math.min(first[4], last) or 0
+  local col = byte_col(first[1], lnum, first[3])
+  local function focus_first()
+    if not vim.api.nvim_win_is_valid(code_win) then return end
+    vim.api.nvim_set_current_win(code_win)
+    if end_lnum > lnum then
+      vim.api.nvim_win_set_cursor(code_win, { end_lnum, 0 })
+      vim.api.nvim_feedkeys("V", "nx", false)
+      vim.api.nvim_win_set_cursor(code_win, { lnum, col })
+    else
+      vim.api.nvim_win_set_cursor(code_win, { lnum, col })
+    end
+    vim.cmd("normal! zz")
+  end
+  if #entries == 1 then
+    focus_first()
+    return "single"
+  end
+
+  local items = {}
+  for _, e in ipairs(entries) do
+    local l = math.max(e[2], 1)
+    local item = { filename = e[1], lnum = l, col = byte_col(e[1], l, e[3]) + 1 }
+    if e[4] and e[4] > l then item.end_lnum = e[4] end
+    items[#items + 1] = item
+  end
+  vim.fn.setqflist({}, " ", { title = "open-nvim", items = items })
+  vim.cmd("botright copen")
+  focus_first()
+  vim.schedule(function()
+    vim.schedule(function()
+      if vim.api.nvim_win_is_valid(code_win) then vim.api.nvim_set_current_win(code_win) end
+    end)
+  end)
+  return "quickfix"
+end)()
+EOF
+LUA=$(printf '%s' "$LUA" | tr '\n' ' ')
+EXPR="luaeval($(vim_string "$LUA"), [${ITEMS%,}])"
+
+open_in_nvim() {
+  nvim --headless --server "$1" --remote-expr "$EXPR"
+}
+
+report() {
+  local loc="${LINES[0]}"
+  if (( END_LINES[0] > LINES[0] )); then
+    loc="${LINES[0]}-${END_LINES[0]}"
+  fi
+  if (( ${#FILES[@]} == 1 )); then
+    echo "[open-nvim] Opened ${FILE}:${loc}:${COLS[0]} ($1)"
+  else
+    echo "[open-nvim] Opened ${#FILES[@]} entries in quickfix, jumped to ${FILE}:${loc}:${COLS[0]} ($1)"
+  fi
+}
+
+# 统一执行：成功打印来源，失败透传 nvim 错误并以非零码退出
+run_on() {
+  local out
+  if out=$(open_in_nvim "$1" 2>&1) && [[ "$out" == single* || "$out" == quickfix* ]]; then
+    report "$2"
+    exit 0
+  fi
+  echo "[open-nvim] Failed on $1: $out" >&2
+  exit 1
+}
+
+# ── 优先级 1: $NVIM（从 nvim 内置终端启动时自动可用） ──
+[ -n "$NVIM" ] && run_on "$NVIM" "embedded terminal"
+
+# ── 收集存活的 socket 及其 cwd ──
+# macOS 用 getconf DARWIN_USER_TEMP_DIR 获取 per-user 临时目录，不依赖 $TMPDIR 继承
+# Linux 同时扫描 XDG_RUNTIME_DIR 中的 socket；保留临时目录布局兼容 macOS
+_TMPDIR=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo "${TMPDIR:-/tmp/}")
+SOCK_DIR="${_TMPDIR%/}/nvim.$(whoami)"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+BEST_MATCH=""
+BEST_LEN=0
+LAST_ALIVE=""
+
+for sock in "$RUNTIME_DIR"/nvim.* "$SOCK_DIR"/*/nvim.* "${_TMPDIR%/}"/nvim.*; do
+  [ -S "$sock" ] || continue
+  CWD=$(nvim --headless --server "$sock" --remote-expr "getcwd()" 2>/dev/null) || continue
+  LAST_ALIVE="$sock"
+
+  if [[ "$FILE" == "$CWD"/* ]]; then
+    LEN=${#CWD}
+    if (( LEN > BEST_LEN )); then
+      BEST_MATCH="$sock"
+      BEST_LEN=$LEN
+    fi
+  fi
+done
+
+# ── 优先级 2: cwd 最匹配的实例 ──
+[ -n "$BEST_MATCH" ] && run_on "$BEST_MATCH" "matched cwd"
+
+# ── 优先级 3: 最后一个存活实例 ──
+[ -n "$LAST_ALIVE" ] && run_on "$LAST_ALIVE" "fallback instance"
+
+echo "[open-nvim] No running Neovim instance found"
+exit 1
