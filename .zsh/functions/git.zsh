@@ -1,0 +1,18 @@
+#!/usr/bin/env zsh
+
+() {
+  local dir="${${(%):-%x}:A:h}"
+  _GIT_BUN="$dir/bun/src"
+}
+
+grepo() {
+  require bun || return 1
+  local d
+  d=$(bun run "$_GIT_BUN/grepo.ts" "$@") && [[ -d "$d" ]] && cd "$d"
+}
+
+gdiff() { require bun || return 1; bun run "$_GIT_BUN/gdiff.ts" "$@"; }
+
+glog() { require bun || return 1; bun run "$_GIT_BUN/glog.ts" "$@"; }
+
+gitpt() { require bun || return 1; bun run "$_GIT_BUN/gitpt.ts" "$@"; }
