@@ -1,0 +1,70 @@
+{
+  "defaultProvider": "openai-codex",
+  "defaultModel": "gpt-6.3-astra",
+  "lastChangelogVersion": "1.10.0",
+  "autocompleteMaxVisible": 8,
+  "theme": "pretty-cat",
+  "packages": [
+    "npm:@jl-org/pi-exts",
+    "npm:pi-vim",
+    "npm:pi-btw",
+    "npm:pi-subagents",
+    "npm:@ff-labs/pi-fff"
+  ],
+  "treeFilterMode": "no-tools",
+  "customHooks": {
+    "agentSettled": "export AI_AGENT_NAME='Pi' NOTIFY_APP_NAME=pi NOTIFY_SOUND=1 NOTIFY_DESKTOP=1; bash ~/.config/tmux/scripts/ai-status.sh done \"$TMUX_PANE\"; bash ~/.zsh/notify/main.sh",
+    "uiPrompt": [
+      "AI_AGENT_NAME='Pi' bash ~/.config/tmux/scripts/ai-status.sh wait \"$TMUX_PANE\"",
+      "NOTIFY_APP_NAME=pi bash ~/.zsh/notify/main.sh 'Pi needs you'"
+    ]
+  },
+  "fullscreenWheelScrollLines": 5,
+  "subagents": {
+    "defaultInheritGlobalContext": true,
+    "agentOverrides": {
+      "worker": {
+        "inheritSkills": true
+      },
+      "reviewer": {
+        "inheritSkills": true
+      },
+      "scout": {
+        "inheritSkills": true
+      }
+    }
+  },
+  "@jl-org/pi-exts": {
+    "autoRename": {
+      "model": "openai-codex/gpt-6-luna",
+      "thinkingLevel": "minimal",
+      "maxLen": 24
+    },
+    "acp": {
+      "agents": {
+        "agy": {
+          "name": "Antigravity",
+          "command": "agy",
+          "args": [
+            "acp"
+          ],
+          "autoApproveTools": "allow_always"
+        },
+        "claude": {
+          "name": "Claude Code",
+          "command": "claude-agent-acp",
+          "args": [],
+          "autoApproveTools": "allow_always"
+        },
+        "opencode": {
+          "name": "OpenCode",
+          "command": "opencode",
+          "args": [
+            "acp"
+          ],
+          "autoApproveTools": "allow_always"
+        }
+      }
+    }
+  }
+}

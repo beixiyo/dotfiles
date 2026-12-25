@@ -1,0 +1,97 @@
+{
+  "env": {
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1",
+    "CLAUDE_CODE_SCROLL_SPEED": "8"
+  },
+  "permissions": {
+    "allow": [
+      "Bash(*)",
+      "Read(*)",
+      "Edit(~/tmp/**)",
+      "mcp__search-mcp__*",
+      "mcp__figma-mcp__*",
+      "mcp__context7-mcp__*",
+      "mcp__ref-mcp__*",
+      "mcp__gh-grep-mcp__*",
+      "mcp__db-mcp__*",
+      "WebSearch",
+      "WebFetch(*)"
+    ],
+    "defaultMode": "bypassPermissions"
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun run ~/.claude/hooks/deny-compound-bypass-ast.ts"
+          }
+        ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AI_AGENT_NAME='Claude Code' bash ~/.config/tmux/scripts/ai-status.sh wait \"$TMUX_PANE\" -"
+          },
+          {
+            "type": "command",
+            "command": "NOTIFY_APP_NAME=claude-code bash ~/.zsh/notify/main.sh 'Claude Code needs you'"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AI_AGENT_NAME='Claude Code' bash ~/.config/tmux/scripts/ai-status.sh done \"$TMUX_PANE\" -"
+          },
+          {
+            "type": "command",
+            "command": "export AI_AGENT_NAME='Claude Code' NOTIFY_APP_NAME=claude-code NOTIFY_SOUND=1 NOTIFY_DESKTOP=1; bash ~/.zsh/notify/main.sh"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun run ~/.claude/hooks/post-write-code.ts"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "matcher": "^(?!AskUserQuestion$)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "AI_AGENT_NAME='Claude Code' bash ~/.config/tmux/scripts/ai-status.sh wait \"$TMUX_PANE\" -"
+          },
+          {
+            "type": "command",
+            "command": "NOTIFY_APP_NAME=claude-code bash ~/.zsh/notify/main.sh 'Claude Code needs you'"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/statusline.sh",
+    "padding": 0,
+    "refreshInterval": 8
+  },
+  "tui": "fullscreen",
+  "skipDangerousModePermissionPrompt": true,
+  "editorMode": "vim"
+}
